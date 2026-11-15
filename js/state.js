@@ -1,8 +1,8 @@
 // 全域狀態、存檔、復原/重做、物品庫、圖片、備份匯出入
-import { db } from './db.js?v=0.12.1';
-import { uid } from './util.js?v=0.12.1';
-import { buildRoom, wallEdges, doorFrame, doorLeafH } from './geom.js?v=0.12.1';
-import { faceTexIds } from './faces.js?v=0.12.1';
+import { db } from './db.js?v=0.13.0';
+import { uid } from './util.js?v=0.13.0';
+import { buildRoom, wallEdges, doorFrame, doorLeafH } from './geom.js?v=0.13.0';
+import { faceTexIds } from './faces.js?v=0.13.0';
 
 export const S = {
   library: [],
@@ -21,6 +21,8 @@ export const L = (p = P()) => (p ? p.layouts.find(l => l.id === p.activeLayout) 
 export const lib = id => S.library.find(x => x.id === id);
 export const isRug = li => !!li && (li.shape === 'rug' || li.shape === 'rugRound');
 export const isModel = li => !!li && li.shape === 'model'; // 特製模型（目前有 FORSÅ 工作燈）
+export const isGlb = li => !!li && li.shape === 'glb'; // 匯入的 3D 模型（.glb，可帶可動資料）
+export const onTop = li => isModel(li) || isGlb(li); // 會坐到底下傢俱頂面的物件
 export const isRound = li => !!li && (li.shape === 'cyl' || li.shape === 'rugRound' || li.shape === 'model');
 export const isWall = li => !!li && (li.shape === 'wall' || li.shape === 'cloth'); // 牆面物件：畫、海報、鏡子、垂墜的布
 export const isCloth = li => !!li && li.shape === 'cloth'; // 布：用釘子固定，模擬自然下垂

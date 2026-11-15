@@ -3,13 +3,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { S, P, L, lib, isRug, isRound, isWall, isModel, isCloth, isThrow, getImg, radii } from './state.js?v=0.12.1';
-import { clothOf, throwOf, throwUnder } from './cloth.js?v=0.12.1';
-import { roundedBoxGeometry } from './rounded.js?v=0.12.1';
-import { resolveFace, faceDims } from './faces.js?v=0.12.1';
-import { createForsa, fullPose } from './forsa.js?v=0.12.1';
-import { buildRoom, wallEdges, isInterior, boxGeom, winDepth, beamGeom, skirtSegs, doorGeom, supportOf } from './geom.js?v=0.12.1';
-import { V, pointInPoly, segDist, clamp } from './util.js?v=0.12.1';
+import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, isCloth, isThrow, getImg, radii } from './state.js?v=0.13.0';
+import { loadGlb, instanceGlb, driveOf } from './glbmodel.js?v=0.13.0';
+import { clothOf, throwOf, throwUnder } from './cloth.js?v=0.13.0';
+import { roundedBoxGeometry } from './rounded.js?v=0.13.0';
+import { resolveFace, faceDims } from './faces.js?v=0.13.0';
+import { createForsa, fullPose } from './forsa.js?v=0.13.0';
+import { buildRoom, wallEdges, isInterior, boxGeom, winDepth, beamGeom, skirtSegs, doorGeom, supportOf } from './geom.js?v=0.13.0';
+import { V, pointInPoly, segDist, clamp } from './util.js?v=0.13.0';
 
 const M = 0.001; // mm → m
 const BODY_R = 180; // 走動時身體半徑（mm）
@@ -81,6 +82,8 @@ export class View3D {
     this.scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.3;
     this.lamps = new Map(); // 物件 id → { lamp, outer }
+    this.glbs = new Map(); // 物件 id → 匯入模型的實體（glbmodel.instanceGlb）
+    this.gen = 0; // 每次重建 +1：模型是非同步載入的，載好時場景若已重建就丟掉
     this.scene.background = BG_DAY.clone();
     this.night = false;   // 夜間模式：室外全暗，只剩開著的燈
     this.mirrors = [];    // 反光玻璃（Reflector）
@@ -200,6 +203,9 @@ export class View3D {
     for (const m of this.mirrors) m.dispose();
     this.mirrors = [];
     this.lamps.clear();
+    for (const g of this.glbs.values()) g.dispose();
+    this.glbs.clear();
+    this.gen++;
     for (const o of [...this.group.children]) {
       o.traverse(c => { if (c.geometry) c.geometry.dispose(); });
       this.group.remove(o);
@@ -425,6 +431,7 @@ export class View3D {
       }
       if (isThrow(li)) { this.group.add(this.makeThrow(it, li, lay, walls)); continue; }
       if (isModel(li)) { this.makeModel(it, li, lay); if (!supportOf(lay, it, lib)) this.col.items.push({ it, li }); continue; }
+      if (isGlb(li)) { this.makeGlb(it, li, lay); if (!supportOf(lay, it, lib) && li.h > 250) this.col.items.push({ it, li }); continue; }
       const rug = isRug(li);
       const mesh = this.makeItem(it, li, rug ? rugN++ : 0, covered.get(it.id) || 0);
       this.group.add(mesh);
@@ -592,7 +599,7 @@ export class View3D {
       : new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
-    const targets = [...this.doorObjs.map(o => o.pivot), ...[...this.lamps.values()].map(l => l.outer)];
+    const targets = [...this.doorObjs.map(o => o.pivot), ...[...this.lamps.values()].map(l => l.outer), ...[...this.glbs.values()].map(g => g.outer)];
     const hit = ray.intersectObjects(targets, true)[0];
     if (!hit) return false;
     let o = hit.object;
@@ -634,6 +641,49 @@ export class View3D {
     t = clamp(t, 0.05, 1.2);
     l.bounce.position.copy(p).addScaledVector(d, t).add(new THREE.Vector3(0, 0.12, 0));
   }
+  // 匯入的 3D 模型：非同步載入，載好才放進場景；坐在底下傢俱的頂面
+  makeGlb(it, li, lay) {
+    const gen = this.gen, sup = supportOf(lay, it, lib);
+    loadGlb(li.glb).then(src => {
+      if (!src || gen !== this.gen) return;
+      const g = instanceGlb(src, li);
+      g.outer.position.set(it.x * M, (sup ? sup.h : 0) * M, it.y * M);
+      g.outer.rotation.y = (-it.rot * Math.PI) / 180;
+      g.outer.userData.itemId = it.id;
+      this.group.add(g.outer);
+      this.glbs.set(it.id, g);
+      this.applyGlb(it, g);
+    }).catch(e => console.warn('模型載入失敗', e));
+  }
+  applyGlb(it, g) {
+    const drive = driveOf(g.meta);
+    const vals = { ...(it.motion || {}) };
+    if (drive && it.play) vals[drive.id] = (vals[drive.id] ?? drive.default ?? drive.min) + g.phase;
+    g.set(vals);
+    g.isolate(it.part || '');
+  }
+  // 面板調滑桿時即時更新，不重建整個場景
+  updateGlb(it) {
+    const g = this.glbs.get(it.id);
+    if (!g) return;
+    if (!it.play) g.phase = 0;
+    g.outer.rotation.y = (-it.rot * Math.PI) / 180;
+    this.applyGlb(it, g);
+  }
+  // 播放中的模型：主驅動照原本的速度往前走（不存檔，只是看）
+  tickGlbs(dt) {
+    const lay = L();
+    if (!lay || !this.glbs.size) return;
+    for (const [id, g] of this.glbs) {
+      const it = lay.items.find(x => x.id === id), drive = driveOf(g.meta);
+      if (!it?.play || !drive) continue;
+      const span = drive.max - drive.min;
+      g.phase = (g.phase + (span / drive.seconds) * dt * (it.speed || 1)) % (drive.periodic ? span : Infinity);
+      if (!drive.periodic && (it.motion?.[drive.id] ?? drive.min) + g.phase > drive.max) g.phase = 0; // 不循環的：到底了從頭再來
+      this.applyGlb(it, g);
+    }
+  }
+
   // 調姿勢時即時更新，不重建整個場景
   updateModel(it) {
     const l = this.lamps.get(it.id);
@@ -783,6 +833,7 @@ export class View3D {
   setEye(cm) { this.eye = cm / 100; }
 
   update(dt) {
+    this.tickGlbs(dt);
     for (const o of this.doorObjs) {
       if (Math.abs(o.cur - o.target) < 0.01) continue;
       const step = 150 * dt;

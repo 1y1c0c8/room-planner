@@ -1,11 +1,11 @@
 // 2D 平面編輯器：擺放、旋轉、以任意邊為基準設定距離、量測線
-import { clothOf, throwOf, setLazy } from './cloth.js?v=0.12.1';
-import { clothBitmap } from './clothdraw.js?v=0.12.1';
-import { S, P, L, lib, isRug, isRound, isWall, isModel, isCloth, isThrow, selItem, checkpoint, changed, emit, getImg, radii } from './state.js?v=0.12.1';
-import { resolveFace } from './faces.js?v=0.12.1';
-import { Elev } from './elev.js?v=0.12.1';
-import { V, segDist, cm, uid, clamp, normDeg } from './util.js?v=0.12.1';
-import { buildRoom, wallEdges, itemEdges, itemCorners, doorGeom, refEdges, refKey, isParallel, measureGeom, cornerName, WALL_T, isInterior, winDepth, nm, beamGeom, skirtSegs, supportOf } from './geom.js?v=0.12.1';
+import { clothOf, throwOf, setLazy } from './cloth.js?v=0.13.0';
+import { clothBitmap } from './clothdraw.js?v=0.13.0';
+import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, emit, getImg, radii } from './state.js?v=0.13.0';
+import { resolveFace } from './faces.js?v=0.13.0';
+import { Elev } from './elev.js?v=0.13.0';
+import { V, segDist, cm, uid, clamp, normDeg } from './util.js?v=0.13.0';
+import { buildRoom, wallEdges, itemEdges, itemCorners, doorGeom, refEdges, refKey, isParallel, measureGeom, cornerName, WALL_T, isInterior, winDepth, nm, beamGeom, skirtSegs, supportOf } from './geom.js?v=0.13.0';
 
 const C = {
   bg: '#f4f1ec', grid: 'rgba(70,55,40,.06)', gridMaj: 'rgba(70,55,40,.14)',
@@ -19,7 +19,7 @@ let forsa = null, forsaLoading = false;
 function needForsa() {
   if (forsa || forsaLoading) return;
   forsaLoading = true;
-  import('./forsa.js?v=0.12.1').then(m => { forsa = m; emit('images'); }).catch(() => { forsaLoading = false; });
+  import('./forsa.js?v=0.13.0').then(m => { forsa = m; emit('images'); }).catch(() => { forsaLoading = false; });
 }
 
 export class Plan2D {
@@ -212,9 +212,9 @@ export class Plan2D {
     const selRug = sel && isRug(lib(sel.libId));
     for (const it of items) if (isRug(lib(it.libId))) this.drawItem(ctx, it, 1);
     if (this.sun && this.sun.alt > 0) this.drawSunPatches(ctx, D);
-    for (const it of items) if (!isRug(lib(it.libId)) && !isModel(lib(it.libId)) && !isThrow(lib(it.libId))) this.drawItem(ctx, it, selRug ? 0.4 : 1);
+    for (const it of items) if (!isRug(lib(it.libId)) && !onTop(lib(it.libId)) && !isThrow(lib(it.libId))) this.drawItem(ctx, it, selRug ? 0.4 : 1);
     for (const it of items) if (isThrow(lib(it.libId))) this.drawItem(ctx, it, selRug ? 0.4 : 1); // 桌巾蓋在傢俱上面
-    for (const it of items) if (isModel(lib(it.libId))) this.drawItem(ctx, it, 1); // 檯燈畫在傢俱上面
+    for (const it of items) if (onTop(lib(it.libId))) this.drawItem(ctx, it, 1); // 檯燈、模型畫在傢俱上面
     if (this.sun && this.sun.alt > 0) this.drawSunPatches(ctx, D, true); // 傢俱上再描一次外框，看得出被蓋住的範圍
     // 門框、門片與開門範圍畫在物件上面，才看得出會不會撞到
     for (const d of p.room.doors || []) {
@@ -458,9 +458,27 @@ export class Plan2D {
     ctx.restore();
   }
 
+  // 匯入的模型：俯視輪廓（凸包），沒有輪廓就畫外框；可動模型多一個小齒輪記號
+  drawGlb(ctx, it, li, alpha) {
+    const s = this.scale, r = (it.rot * Math.PI) / 180;
+    const pts = (li.hull?.length > 2 ? li.hull : [[-li.w / 2, -li.d / 2], [li.w / 2, -li.d / 2], [li.w / 2, li.d / 2], [-li.w / 2, li.d / 2]])
+      .map(([x, y]) => V.add(it, V.rot({ x, y }, r)));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath();
+    ctx.fillStyle = li.color || '#8a8f98'; ctx.globalAlpha = alpha * 0.55; ctx.fill();
+    ctx.globalAlpha = alpha; ctx.lineWidth = 1.6 / s; ctx.strokeStyle = '#3d3630'; ctx.stroke();
+    // 外框（尺寸量的是這個）
+    const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => V.add(it, V.rot({ x: (a * li.w) / 2, y: (b * li.d) / 2 }, r)));
+    ctx.beginPath(); c.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath();
+    ctx.setLineDash([4 / s, 4 / s]); ctx.lineWidth = 1 / s; ctx.strokeStyle = 'rgba(61,54,48,.5)'; ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   drawItem(ctx, it, alpha) {
     const li = lib(it.libId);
     if (isModel(li)) return this.drawModel(ctx, it, li, alpha);
+    if (isGlb(li)) return this.drawGlb(ctx, it, li, alpha);
     if (isThrow(li)) {
       const bmp = clothBitmap(this.throwRes(it, li), li, it.showBack, 1, this.scale * this.dpr);
       ctx.save();
@@ -529,7 +547,7 @@ export class Plan2D {
       const li = lib(it.libId);
       const c = this.toS(it);
       const minPx = Math.min(li.w, li.d) * this.scale;
-      const sup = isModel(li) ? supportOf(L(), it, lib) : null;
+      const sup = onTop(li) ? supportOf(L(), it, lib) : null;
       const name = (it.locked ? '🔒 ' : '') + li.name + (sup ? `（在${sup.name}上）` : '');
       ctx.font = '600 12px -apple-system, "PingFang TC", sans-serif';
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.fillStyle = C.ink;
@@ -711,7 +729,7 @@ export class Plan2D {
     return isRound(li) ? (l.x / a) ** 2 + (l.y / b) ** 2 <= 1 : Math.abs(l.x) <= a && Math.abs(l.y) <= b;
   }
   hitItem(w, pad) {
-    const rank = li => (isModel(li) ? 2 : isThrow(li) ? 1 : 0);
+    const rank = li => (onTop(li) ? 2 : isThrow(li) ? 1 : 0);
     const items = L().items.filter(it => lib(it.libId) && !isWall(lib(it.libId)));
     const furn = items.filter(it => !isRug(lib(it.libId))).reverse().sort((a, b) => rank(lib(b.libId)) - rank(lib(a.libId))); // 檯燈、桌巾優先被點到（它們在傢俱上面）
     const rugs = items.filter(it => isRug(lib(it.libId))).reverse();

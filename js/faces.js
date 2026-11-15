@@ -69,7 +69,7 @@ export function resolveFace(li, key, depth = 0) {
 }
 
 // 這件物品用到的所有圖片 id（刪除物品時一起刪）
-export const faceTexIds = li => [li.tex, ...Object.values(li.faces || {}).map(f => f?.tex)].filter(Boolean);
+export const faceTexIds = li => [li.tex, li.glb, ...Object.values(li.faces || {}).map(f => f?.tex)].filter(Boolean); // glb：模型檔也存在圖庫裡
 
 // 在 2D 俯視圖上，物件面向某方向（平面向量 n）的是哪一面；對不太齊（斜放）回傳 null
 export function faceToward(it, n) {

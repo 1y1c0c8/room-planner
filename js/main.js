@@ -1,24 +1,25 @@
 // 介面：側欄（物品庫/房間/擺法）、檢視器、距離輸入、各種對話框
 import {
-  S, on, emit, P, L, lib, isRug, isRound, isWall, isModel, isCloth, isThrow, selItem, checkpoint, changed, undo, redo, histState,
+  S, on, emit, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, undo, redo, histState,
   loadAll, flushSaves, newProject, newLayout, addProject, openProject, removeProject, saveProjectNow, pruneMeasures,
   saveLib, deleteLib, usage, putImage, delImage, getImg, saveSettings, exportData, importData,
-} from './state.js?v=0.12.1';
-import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.12.1';
-import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.12.1';
-import { Plan2D } from './plan2d.js?v=0.12.1';
-import { rectify } from './rectify.js?v=0.12.1';
-import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.12.1';
-import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.12.1';
-import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.12.1';
+} from './state.js?v=0.13.0';
+import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.13.0';
+import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.13.0';
+import { Plan2D } from './plan2d.js?v=0.13.0';
+import { rectify } from './rectify.js?v=0.13.0';
+import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.13.0';
+import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.13.0';
+import { analyzeGlb, readoutAt, driveOf, forgetGlb } from './glbmodel.js?v=0.13.0';
+import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.13.0';
 
 const $ = s => document.querySelector(s);
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
-const SHAPES = { box: '方塊傢俱', cyl: '圓形傢俱', rug: '地毯（矩形）', rugRound: '地毯（圓／橢圓）', wall: '牆面物件（畫、海報、鏡子）', cloth: '布（垂墜：掛毯、布簾、圍巾）', throw: '布（披蓋：桌巾、床罩）', model: '特製模型（FORSÅ 工作燈）' };
+const SHAPES = { box: '方塊傢俱', cyl: '圓形傢俱', rug: '地毯（矩形）', rugRound: '地毯（圓／橢圓）', wall: '牆面物件（畫、海報、鏡子）', cloth: '布（垂墜：掛毯、布簾、圍巾）', throw: '布（披蓋：桌巾、床罩）', model: '特製模型（FORSÅ 工作燈）', glb: '3D 模型（.glb，可帶可動零件）' };
 // 特製模型的配色（與 forsa.js 一致；這裡只放名稱與色票，避免一開頁面就載入 3D 函式庫）
 const MODEL_PALETTES = { mine: ['我的燈（黑・舊）', '#0b0b0c'], black: ['黑色', '#151516'], white: ['白色', '#efeee9'], nickel: ['鍍鎳', '#cfd0cd'], brass: ['黃銅色', '#c6a468'], turquoise: ['土耳其藍', '#2f9e9a'] };
 let forsaMod = null;
-const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.12.1'));
+const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.13.0'));
 const selBox = () => { const p = P(); return p && S.sel ? (p.room.boxes || []).find(b => b.id === S.sel) || null : null; };
 const hostOpts = (r, w) => `<option value="" ${!w.host ? 'selected' : ''}>牆面</option>` + (r.boxes || []).map((b, j) => `<option value="${b.id}" ${w.host === b.id ? 'selected' : ''}>${esc(nm(b, `量體 ${j + 1}`))} 正面（牆 ${b.wall + 1}）</option>`).join('');
 const glassOpts = w => [['clear', '透明'], ['frosted', '霧面（壓花）'], ['mirror', '反光（單向鏡）']]
@@ -228,6 +229,84 @@ function renderModelInspector(box, it, li) {
   };
 }
 
+// 匯入的 3D 模型：旋轉；可動模型每個輸入一根滑桿、主驅動可播放、零件可單獨看、讀數跟著輸入走
+const GLB_UNIT = { deg: '°', rad: ' rad', mm: ' mm', bar: ' bar' };
+const fmtIn = (inp, v) => (inp.unit === 'deg' ? `${Math.round(v)}°` : inp.unit === 'rad' ? `${Math.round((v * 180) / Math.PI)}°` : inp.unit ? `${+v.toFixed(2)}${GLB_UNIT[inp.unit] || ' ' + inp.unit}` : `${Math.round(((v - inp.min) / (inp.max - inp.min || 1)) * 100)}%`);
+function renderGlbInspector(box, it, li) {
+  const sup = supportOf(L(), it, lib);
+  const meta = li.glbMeta, drive = driveOf(meta);
+  const val = inp => it.motion?.[inp.id] ?? inp.default ?? inp.min;
+  box.hidden = false;
+  box.classList.add('wide');
+  const sliders = (meta?.inputs || []).map(inp => {
+    const step = (inp.max - inp.min) / (inp.unit === 'deg' ? Math.round(inp.max - inp.min) : 200);
+    return `<label class="slider"><span class="top"><span>${esc(inp.label)}</span><span data-v="${esc(inp.id)}">${fmtIn(inp, val(inp))}</span></span><input type="range" data-in="${esc(inp.id)}" min="${inp.min}" max="${inp.max}" step="${step}" value="${val(inp)}"></label>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="ihead"><div><b>${esc(li.name)}</b><div class="mute small">3D 模型・${cm(li.w)} × ${cm(li.d)} × ${cm(li.h)} cm・${sup ? `放在「${esc(sup.name)}」上（高 ${cm(sup.h)} cm）` : '放在地板上'}</div></div>
+      <button class="ghost x" data-a="close" title="取消選取">✕</button></div>
+    <div class="msliders">
+      <label class="slider"><span class="top"><span>整個模型旋轉</span><span data-v="rot">${Math.round(it.rot)}°</span></span><input type="range" data-in="rot" min="0" max="359" step="1" value="${Math.round(it.rot)}"></label>
+      ${sliders}
+    </div>
+    ${drive ? `<div class="btns">
+      <button data-a="play" class="${it.play ? 'on' : ''}">${it.play ? '⏸ 暫停' : `▶ 播放（${esc(drive.label)}）`}</button>
+      <label class="inl">速度<select data-k="speed">${[0.25, 0.5, 1, 2, 4].map(k => `<option value="${k}" ${(it.speed || 1) === k ? 'selected' : ''}>${k}×</option>`).join('')}</select></label>
+    </div>` : ''}
+    ${meta?.parts?.length ? `<label>單獨看<select data-k="part"><option value="">全部</option>${meta.parts.map(p => `<option value="${esc(p.id)}" ${it.part === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>` : ''}
+    ${meta?.readouts?.length ? `<div class="readouts">${meta.readouts.map(r => `<div><span class="mute small">${esc(r.label)}</span> <b data-r="${esc(r.id)}"></b></div>`).join('')}</div>` : ''}
+    <div class="btns">
+      <button data-a="resetmotion">回到預設姿勢</button>
+      <button data-a="lock" class="${it.locked ? 'on' : ''}">${it.locked ? '🔒 已鎖定' : '🔓 鎖定'}</button>
+      <button data-a="edit">編輯物品</button><button data-a="del" class="danger">移出</button>
+    </div>
+    <p class="tip">${meta ? (meta.inputs.some(i => i.advance) ? '這個模型會走路：播放時在原地踏步（不會真的走出去）。' : '') + '滑桿和播放只改模型的姿勢；拖到桌上會自動坐到桌面。在 3D 裡點模型也能選取。' : '這個模型沒有可動資料，只能擺放。用 Teardown 匯出的機械模型才有可動零件。'}</p>`;
+  const showReadouts = () => {
+    for (const r of meta?.readouts || []) {
+      const inp = meta.inputs.find(i => i.id === r.input), el = box.querySelector(`[data-r="${r.id}"]`);
+      if (inp && el) el.textContent = `${+readoutAt(r, inp, val(inp)).toFixed(r.unit === 'bar' ? 1 : 0)} ${r.unit || ''}`;
+    }
+  };
+  showReadouts();
+  let dragging = false;
+  const live = () => { plan.draw(); v3d?.updateGlb(it); };
+  box.oninput = e => {
+    const k = e.target.dataset.in;
+    if (!k) return;
+    if (it.locked && k === 'rot') { toast('已鎖定，先解鎖才能旋轉'); e.target.value = it.rot; return; }
+    if (!dragging) { checkpoint(); dragging = true; }
+    const v = +e.target.value;
+    if (k === 'rot') it.rot = v;
+    else it.motion = { ...(it.motion || {}), [k]: v };
+    const inp = meta?.inputs.find(i => i.id === k);
+    const lab = box.querySelector(`[data-v="${k}"]`);
+    if (lab) lab.textContent = k === 'rot' ? `${Math.round(v)}°` : fmtIn(inp, v);
+    showReadouts();
+    live();
+  };
+  box.onchange = e => {
+    if (e.target.dataset.in) { dragging = false; changed(); return; }
+    const k = e.target.dataset.k;
+    if (!k) return;
+    checkpoint();
+    if (k === 'speed') it.speed = +e.target.value;
+    if (k === 'part') it.part = e.target.value || undefined;
+    changed(); live();
+  };
+  box.onclick = e => {
+    const a = e.target.closest('button')?.dataset.a;
+    if (!a) return;
+    if (a === 'close') { S.sel = null; emit('selection'); return; }
+    if (a === 'edit') { openLibForm(li); return; }
+    checkpoint();
+    if (a === 'play') { it.play = !it.play; if (it.play && view === '2d') toast('切到 3D 就看得到它在動'); }
+    if (a === 'resetmotion') { it.motion = {}; it.play = false; it.part = undefined; }
+    if (a === 'lock') it.locked = !it.locked;
+    if (a === 'del') { L().items = L().items.filter(x => x.id !== it.id); S.sel = null; }
+    changed(); emit('selection'); live();
+  };
+}
+
 function renderArtInspector(box, it, li) {
   const walls = wallsNow();
   const doorsHere = P().room.doors.map((d, j) => ({ d, j })).filter(o => o.d.wall === it.wall);
@@ -403,6 +482,7 @@ function renderInspector() {
   box.classList.remove('wide');
   const cur = selItem(), curLi = cur && lib(cur.libId);
   if (cur && isModel(curLi)) return renderModelInspector(box, cur, curLi); // 檯燈在 2D、3D 都能調
+  if (cur && isGlb(curLi)) return renderGlbInspector(box, cur, curLi); // 匯入的模型也是
   if (view !== '2d') { box.hidden = true; return; }
   const win = selWindow();
   if (win) return renderWinInspector(box, win);
@@ -576,11 +656,12 @@ function placeItem(li) {
   while (lay.items.some(i => Math.abs(i.x - x) < 1 && Math.abs(i.y - y) < 1)) { x += 150; y += 150; }
   // 桌巾：有選取傢俱就直接鋪在它上面
   const under = isThrow(li) ? selItem() : null, ul = under && lib(under.libId);
-  const onto = ul && !isWall(ul) && !isRug(ul) && !isModel(ul) && !isThrow(ul) ? under : null;
+  const onto = ul && !isWall(ul) && !isRug(ul) && !onTop(ul) && !isThrow(ul) ? under : null;
   if (onto) { x = onto.x; y = onto.y; }
   checkpoint();
   const it = { id: uid(), libId: li.id, x, y, rot: onto ? onto.rot : 0, locked: false };
   if (isModel(li)) { it.pose = {}; it.light = true; }
+  if (isGlb(li)) { it.motion = {}; it.play = false; }
   lay.items.push(it);
   S.sel = it.id;
   changed(); emit('selection');
@@ -593,6 +674,7 @@ function openLibForm(src) {
   const isNew = !src;
   const f = src ? JSON.parse(JSON.stringify(src)) : { id: uid(), name: '', shape: 'box', w: 1000, d: 500, h: 750, color: '#b89a7a', texMode: 'none', tex: null, tileW: 300, tileH: 300, tags: [], notes: '', created: Date.now() };
   let newBlob = null, newURL = null;
+  let glbNew = null; // 剛選的模型檔 { blob, info }（存檔時才寫進資料庫）
   const m = modal(isNew ? '新增物品' : '編輯物品', `
     <div class="form">
       <label>名稱<input data-f="name" value="${esc(f.name)}" placeholder="例如：舊衣裳箱、客廳地毯"></label>
@@ -600,6 +682,12 @@ function openLibForm(src) {
       <div data-modelbox hidden class="form">
         <label>配色<select data-f="palette">${Object.entries(MODEL_PALETTES).map(([k, [n]]) => `<option value="${k}" ${(f.palette || 'mine') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <p class="mute small">依你的 FORSÅ 實物建模：底座 Ø15、預設高約 36 cm。放進空間後，在右側面板調關節、開關燈；放在桌子上會自動坐到桌面。</p>
+      </div>
+      <div data-glbbox hidden class="form">
+        <label>模型檔（.glb）<input type="file" data-glbfile accept=".glb,model/gltf-binary"></label>
+        <label>縮放（%）<input data-f="glbScale" type="number" inputmode="decimal" step="1" min="1" value="${Math.round((f.glbScale || 1) * 100)}"></label>
+        <p class="mute small" data-glbinfo></p>
+        <p class="mute small">.glb 是通用的 3D 模型格式，以公尺為單位；尺寸會自動量出來。用 Teardown 匯出的機械模型會保留可動零件（例如曲軸、起落架），放進空間後在右側面板用滑桿驅動。</p>
       </div>
       <div data-normal class="form">
       <div class="grid3">
@@ -752,10 +840,40 @@ function openLibForm(src) {
   };
   q('[data-f="color"]').addEventListener('input', renderNet);
 
+  // ---------- 3D 模型（.glb） ----------
+  const glbScale = () => { const v = parseFloat(q('[data-f="glbScale"]').value); return Math.max(0.01, (Number.isFinite(v) ? v : 100) / 100); };
+  const renderGlbInfo = () => {
+    const base = glbNew?.info || f.glbBase, meta = glbNew ? glbNew.info.meta : f.glbMeta;
+    const box = q('[data-glbinfo]');
+    if (!base) { box.textContent = '還沒選模型檔。'; return; }
+    const k = glbScale();
+    const ins = meta?.inputs?.length ? `可動：${meta.inputs.map(i => esc(i.label)).join('、')}${meta.parts?.length ? `；${meta.parts.length} 組零件可單獨看` : ''}` : '沒有可動資料（靜態模型）';
+    box.innerHTML = `尺寸 ${cm(base.w * k)} × ${cm(base.d * k)} × ${cm(base.h * k)} cm（寬×深×高）・${ins}`;
+  };
+  q('[data-glbfile]').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    q('[data-glbinfo]').textContent = '讀取中…';
+    try {
+      const info = await analyzeGlb(file);
+      glbNew = { blob: file, info };
+      const nameIn = q('[data-f="name"]');
+      if (!nameIn.value.trim()) nameIn.value = info.meta?.title || file.name.replace(/\.glb$/i, '');
+      renderGlbInfo();
+    } catch (err) {
+      glbNew = null; e.target.value = '';
+      q('[data-glbinfo]').textContent = '讀不出這個檔案，請確認是 .glb（二進位 glTF）。';
+      console.warn(err);
+    }
+  };
+  q('[data-f="glbScale"]').oninput = renderGlbInfo;
+  renderGlbInfo();
+
   const syncDimLabels = () => {
     const shape = q('[data-f="shape"]').value;
     q('[data-modelbox]').hidden = shape !== 'model';
-    q('[data-normal]').hidden = shape === 'model';
+    q('[data-glbbox]').hidden = shape !== 'glb';
+    q('[data-normal]').hidden = shape === 'model' || shape === 'glb';
     if (shape === 'model' && !q('[data-f="name"]').value.trim()) q('[data-f="name"]').value = 'FORSÅ 工作燈';
     const cloth = shape === 'cloth', thr = shape === 'throw', wall = shape === 'wall' || cloth;
     q('[data-clothbox]').hidden = !(cloth || thr);
@@ -839,8 +957,19 @@ function openLibForm(src) {
       f.model = 'forsa'; f.palette = q('[data-f="palette"]').value;
       f.w = f.d = 150; f.h = 360; f.color = MODEL_PALETTES[f.palette][1]; f.texMode = 'none';
     }
+    if (f.shape === 'glb') {
+      if (!glbNew && !f.glb) { toast('請選一個 .glb 模型檔'); return; }
+      const k = glbScale();
+      if (glbNew) { f.glbBase = { w: glbNew.info.w, d: glbNew.info.d, h: glbNew.info.h, hull: glbNew.info.hull }; f.glbMeta = glbNew.info.meta; }
+      const b = f.glbBase;
+      f.glbScale = k; f.w = Math.round(b.w * k); f.d = Math.round(b.d * k); f.h = Math.round(b.h * k);
+      f.hull = b.hull.map(([x, y]) => [Math.round(x * k), Math.round(y * k)]);
+      f.texMode = 'none'; f.faces = {};
+      if (glbNew) { if (f.glb) forgetGlb(f.glb); f.glb = await putImage(glbNew.blob); }
+      if (src?.shape !== 'glb') f.color = '#8a8f98';
+    }
     if (!(f.w > 0 && f.d > 0 && f.h > 0)) { toast('寬、深、高都要大於 0'); return; }
-    if (f.shape !== 'model') f.color = q('[data-f="color"]').value;
+    if (f.shape !== 'model' && f.shape !== 'glb') f.color = q('[data-f="color"]').value;
     if (f.shape === 'cloth' || f.shape === 'throw') f.drape = q('[data-f="drape"]').value; else delete f.drape;
     f.rr = Math.max(0, num(q('[data-f="rr"]').value, 0)); f.re = Math.max(0, num(q('[data-f="re"]').value, 0)); f.reBoth = !!q('[data-f="reBoth"]').value;
     f.tags = q('[data-f="tags"]').value.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
@@ -1445,7 +1574,7 @@ function openMenu() {
       <li><b>快捷鍵</b>：⌘Z 復原、⇧⌘Z 重做、方向鍵移動 1 cm（Shift 0.1 cm）、R 旋轉 90°、L 鎖定、Delete 移出、Esc 取消。</li>
       <li><b>3D 走動</b>：WASD／方向鍵移動、拖曳轉頭、Shift 快走、R／F 升降視線；手機用左下搖桿。</li>
     </ul>
-    <p class="mute small">v0.12.1・資料不會上傳到任何伺服器。</p>`);
+    <p class="mute small">v0.13.0・資料不會上傳到任何伺服器。</p>`);
   const el = m.el;
   el.querySelector('[data-k="stature"]').onchange = async e => {
     const v = toMM(e.target.value);
@@ -1512,7 +1641,7 @@ async function setView(v) {
     if (!v3d) {
       $('#v3d').innerHTML = '<div class="loading">載入 3D…</div>';
       try {
-        const { View3D } = await import('./view3d.js?v=0.12.1');
+        const { View3D } = await import('./view3d.js?v=0.13.0');
         $('#v3d').innerHTML = '';
         v3d = new View3D($('#v3d'), {
           onEye: cmv => { $('#eye').value = cmv; $('#eyeVal').textContent = cmv + ' cm'; },
@@ -1656,7 +1785,7 @@ on(what => {
 
 // ---------- 啟動 ----------
 // ---------- 版本檢查 ----------
-const APP_VERSION = '0.12.1';
+const APP_VERSION = '0.13.0';
 let lastCheck = 0;
 async function checkUpdate() {
   if (Date.now() - lastCheck < 60000 || location.protocol === 'file:') return;

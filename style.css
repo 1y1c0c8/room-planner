@@ -247,3 +247,7 @@ ul.help li { margin-bottom: 4px; }
 .pinrow { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: var(--bg); }
 .pinhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
 .warn { color: #a5452c; background: #fbeee8; border-radius: 8px; padding: 6px 8px; margin: 0; }
+
+/* 匯入的 3D 模型面板 */
+.readouts { display: grid; gap: 4px; margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, .04); }
+label.inl { display: inline-flex; align-items: center; gap: 6px; }
