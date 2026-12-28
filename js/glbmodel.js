@@ -2,7 +2,7 @@
 // 可動模型＝Teardown 匯出的格式：每個「輸入」（曲軸角度、收放、爆炸圖…）是一段動畫，動畫的時間軸就是輸入值
 // （規格：github.com/1y1c0c8/teardown 的 docs/EXPORT.md）。一般 .glb 沒有這些資料，就當靜態模型。
 import * as THREE from 'three';
-import { db } from './db.js?v=0.13.0';
+import { db } from './db.js?v=0.14.0';
 
 let loaderP = null;
 const loader = () => (loaderP ||= import('three/addons/loaders/GLTFLoader.js').then(m => new m.GLTFLoader()));
@@ -86,7 +86,8 @@ export function instanceGlb(src, li) {
   for (const inp of meta?.inputs || []) {
     let clip = src.animations.find(a => a.name === inp.clip);
     if (!clip) continue;
-    if (inp.blend === 'additive') clip = THREE.AnimationUtils.makeClipAdditive(clip.clone(), 0);
+    // 疊加的輸入：差值要從「預設值」算起，因為模型檔本身就是預設姿勢（fps 給 1，參考影格就等於秒數）
+    if (inp.blend === 'additive') { clip = clip.clone(); THREE.AnimationUtils.makeClipAdditive(clip, toTime(inp, inp.default ?? inp.min), clip, 1); }
     const a = mixer.clipAction(clip);
     if (inp.blend === 'additive') a.blendMode = THREE.AdditiveAnimationBlendMode;
     a.play();

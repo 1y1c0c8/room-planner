@@ -3,15 +3,15 @@ import {
   S, on, emit, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, undo, redo, histState,
   loadAll, flushSaves, newProject, newLayout, addProject, openProject, removeProject, saveProjectNow, pruneMeasures,
   saveLib, deleteLib, usage, putImage, delImage, getImg, saveSettings, exportData, importData,
-} from './state.js?v=0.13.0';
-import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.13.0';
-import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.13.0';
-import { Plan2D } from './plan2d.js?v=0.13.0';
-import { rectify } from './rectify.js?v=0.13.0';
-import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.13.0';
-import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.13.0';
-import { analyzeGlb, readoutAt, driveOf, forgetGlb } from './glbmodel.js?v=0.13.0';
-import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.13.0';
+} from './state.js?v=0.14.0';
+import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.14.0';
+import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.14.0';
+import { Plan2D } from './plan2d.js?v=0.14.0';
+import { rectify } from './rectify.js?v=0.14.0';
+import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.14.0';
+import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.14.0';
+import { analyzeGlb, readoutAt, driveOf, forgetGlb } from './glbmodel.js?v=0.14.0';
+import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.14.0';
 
 const $ = s => document.querySelector(s);
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
@@ -19,7 +19,7 @@ const SHAPES = { box: '方塊傢俱', cyl: '圓形傢俱', rug: '地毯（矩形
 // 特製模型的配色（與 forsa.js 一致；這裡只放名稱與色票，避免一開頁面就載入 3D 函式庫）
 const MODEL_PALETTES = { mine: ['我的燈（黑・舊）', '#0b0b0c'], black: ['黑色', '#151516'], white: ['白色', '#efeee9'], nickel: ['鍍鎳', '#cfd0cd'], brass: ['黃銅色', '#c6a468'], turquoise: ['土耳其藍', '#2f9e9a'] };
 let forsaMod = null;
-const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.13.0'));
+const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.14.0'));
 const selBox = () => { const p = P(); return p && S.sel ? (p.room.boxes || []).find(b => b.id === S.sel) || null : null; };
 const hostOpts = (r, w) => `<option value="" ${!w.host ? 'selected' : ''}>牆面</option>` + (r.boxes || []).map((b, j) => `<option value="${b.id}" ${w.host === b.id ? 'selected' : ''}>${esc(nm(b, `量體 ${j + 1}`))} 正面（牆 ${b.wall + 1}）</option>`).join('');
 const glassOpts = w => [['clear', '透明'], ['frosted', '霧面（壓花）'], ['mirror', '反光（單向鏡）']]
@@ -230,6 +230,11 @@ function renderModelInspector(box, it, li) {
 }
 
 // 匯入的 3D 模型：旋轉；可動模型每個輸入一根滑桿、主驅動可播放、零件可單獨看、讀數跟著輸入走
+// 網站附的可動模型（models/）：按了才下載，之後和自己匯入的 .glb 完全一樣
+const BUILTIN_GLB = [
+  { file: 'forsa.glb', name: 'FORSÅ 工作燈（黑）' },
+  { file: 'cp-jnf04.glb', name: '寵物餵食機 CP-JNF04' },
+];
 const GLB_UNIT = { deg: '°', rad: ' rad', mm: ' mm', bar: ' bar' };
 const fmtIn = (inp, v) => (inp.unit === 'deg' ? `${Math.round(v)}°` : inp.unit === 'rad' ? `${Math.round((v * 180) / Math.PI)}°` : inp.unit ? `${+v.toFixed(2)}${GLB_UNIT[inp.unit] || ' ' + inp.unit}` : `${Math.round(((v - inp.min) / (inp.max - inp.min || 1)) * 100)}%`);
 function renderGlbInspector(box, it, li) {
@@ -684,7 +689,8 @@ function openLibForm(src) {
         <p class="mute small">依你的 FORSÅ 實物建模：底座 Ø15、預設高約 36 cm。放進空間後，在右側面板調關節、開關燈；放在桌子上會自動坐到桌面。</p>
       </div>
       <div data-glbbox hidden class="form">
-        <label>模型檔（.glb）<input type="file" data-glbfile accept=".glb,model/gltf-binary"></label>
+        <div>內建模型<div class="glbpick" data-builtin>${BUILTIN_GLB.map(b => `<button type="button" data-bg="${b.file}">${b.name}</button>`).join('')}</div></div>
+        <label>或自己選模型檔（.glb）<input type="file" data-glbfile accept=".glb,model/gltf-binary"></label>
         <label>縮放（%）<input data-f="glbScale" type="number" inputmode="decimal" step="1" min="1" value="${Math.round((f.glbScale || 1) * 100)}"></label>
         <p class="mute small" data-glbinfo></p>
         <p class="mute small">.glb 是通用的 3D 模型格式，以公尺為單位；尺寸會自動量出來。用 Teardown 匯出的機械模型會保留可動零件（例如曲軸、起落架），放進空間後在右側面板用滑桿驅動。</p>
@@ -850,21 +856,42 @@ function openLibForm(src) {
     const ins = meta?.inputs?.length ? `可動：${meta.inputs.map(i => esc(i.label)).join('、')}${meta.parts?.length ? `；${meta.parts.length} 組零件可單獨看` : ''}` : '沒有可動資料（靜態模型）';
     box.innerHTML = `尺寸 ${cm(base.w * k)} × ${cm(base.d * k)} × ${cm(base.h * k)} cm（寬×深×高）・${ins}`;
   };
-  q('[data-glbfile]').onchange = async e => {
-    const file = e.target.files[0];
-    if (!file) return;
+  let glbJob = 0, glbAuto = ''; // 連按兩個時只採用最後一個；自動帶入的名稱換模型時跟著換
+  const useGlb = async (getBlob, name, failText) => {
+    const job = ++glbJob, save = q('[data-a="save"]');
+    save.disabled = true;
     q('[data-glbinfo]').textContent = '讀取中…';
     try {
-      const info = await analyzeGlb(file);
-      glbNew = { blob: file, info };
-      const nameIn = q('[data-f="name"]');
-      if (!nameIn.value.trim()) nameIn.value = info.meta?.title || file.name.replace(/\.glb$/i, '');
+      const blob = await getBlob(), info = await analyzeGlb(blob);
+      if (job !== glbJob) return;
+      glbNew = { blob, info };
+      const nameIn = q('[data-f="name"]'), cur = nameIn.value.trim();
+      if (!cur || cur === glbAuto) nameIn.value = glbAuto = name || info.meta?.title || blob.name.replace(/\.glb$/i, '');
       renderGlbInfo();
     } catch (err) {
-      glbNew = null; e.target.value = '';
-      q('[data-glbinfo]').textContent = '讀不出這個檔案，請確認是 .glb（二進位 glTF）。';
+      if (job !== glbJob) return;
+      glbNew = null; q('[data-glbfile]').value = '';
+      q('[data-glbinfo]').textContent = failText;
       console.warn(err);
-    }
+    } finally { if (job === glbJob) save.disabled = false; }
+  };
+  const markBuiltin = file => q('[data-builtin]').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.bg === file));
+  q('[data-glbfile]').onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    markBuiltin(null);
+    useGlb(async () => file, '', '讀不出這個檔案，請確認是 .glb（二進位 glTF）。');
+  };
+  q('[data-builtin]').onclick = e => {
+    const b = BUILTIN_GLB.find(x => x.file === e.target.closest('button')?.dataset.bg);
+    if (!b) return;
+    q('[data-glbfile]').value = '';
+    markBuiltin(b.file);
+    useGlb(async () => {
+      const r = await fetch(`models/${b.file}?v=${APP_VERSION}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return new Blob([await r.arrayBuffer()], { type: 'model/gltf-binary' });
+    }, b.name, '下載不到這個模型，請確認網路後再按一次。');
   };
   q('[data-f="glbScale"]').oninput = renderGlbInfo;
   renderGlbInfo();
@@ -1574,7 +1601,7 @@ function openMenu() {
       <li><b>快捷鍵</b>：⌘Z 復原、⇧⌘Z 重做、方向鍵移動 1 cm（Shift 0.1 cm）、R 旋轉 90°、L 鎖定、Delete 移出、Esc 取消。</li>
       <li><b>3D 走動</b>：WASD／方向鍵移動、拖曳轉頭、Shift 快走、R／F 升降視線；手機用左下搖桿。</li>
     </ul>
-    <p class="mute small">v0.13.0・資料不會上傳到任何伺服器。</p>`);
+    <p class="mute small">v0.14.0・資料不會上傳到任何伺服器。</p>`);
   const el = m.el;
   el.querySelector('[data-k="stature"]').onchange = async e => {
     const v = toMM(e.target.value);
@@ -1641,7 +1668,7 @@ async function setView(v) {
     if (!v3d) {
       $('#v3d').innerHTML = '<div class="loading">載入 3D…</div>';
       try {
-        const { View3D } = await import('./view3d.js?v=0.13.0');
+        const { View3D } = await import('./view3d.js?v=0.14.0');
         $('#v3d').innerHTML = '';
         v3d = new View3D($('#v3d'), {
           onEye: cmv => { $('#eye').value = cmv; $('#eyeVal').textContent = cmv + ' cm'; },
@@ -1785,7 +1812,7 @@ on(what => {
 
 // ---------- 啟動 ----------
 // ---------- 版本檢查 ----------
-const APP_VERSION = '0.13.0';
+const APP_VERSION = '0.14.0';
 let lastCheck = 0;
 async function checkUpdate() {
   if (Date.now() - lastCheck < 60000 || location.protocol === 'file:') return;
