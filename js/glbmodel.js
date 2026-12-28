@@ -2,7 +2,7 @@
 // 可動模型＝Teardown 匯出的格式：每個「輸入」（曲軸角度、收放、爆炸圖…）是一段動畫，動畫的時間軸就是輸入值
 // （規格：github.com/1y1c0c8/teardown 的 docs/EXPORT.md）。一般 .glb 沒有這些資料，就當靜態模型。
 import * as THREE from 'three';
-import { db } from './db.js?v=0.14.0';
+import { db } from './db.js?v=0.15.0';
 
 let loaderP = null;
 const loader = () => (loaderP ||= import('three/addons/loaders/GLTFLoader.js').then(m => new m.GLTFLoader()));
@@ -65,6 +65,13 @@ export function loadGlb(id) {
 }
 export const forgetGlb = id => cache.delete(id);
 
+// 會發光的模型：.glb 不帶光源，燈泡的位置寫在這裡，用模型標題對應（已經放進物品庫的舊檔也適用）
+// at／aim＝光源位置與照射目標，用 node 自己的座標（這盞燈是公分）；glow＝開燈時自己發亮的零件與亮度；近距離不擋光的零件列在 clear
+const LIGHTS = {
+  'IKEA FORSÅ 工作燈（重做版）': { node: 'shade', at: [0, -0.6, 0], aim: [0, -20, 0], glow: { bulb: 2.6, mesh_108: 2.6, shade_inside: 0.8, mesh_107: 0.8 }, clear: ['bulb', 'mesh_108', 'mesh_107'] },
+};
+export const lightOf = meta => LIGHTS[meta?.title] || null;
+
 // 一件物品的實體：外層＝房間座標（mm→m、旋轉、坐在支撐面上）；內層把模型的外框中心、底部移到原點
 export function instanceGlb(src, li) {
   const root = src.scene.clone(true);
@@ -97,8 +104,30 @@ export function instanceGlb(src, li) {
   const nodesOf = new Map((meta?.parts || []).map(p => [p.id, p.nodes]));
   const meshes = [];
   root.traverse(o => o.isMesh && meshes.push(o));
+  // 光源（與特製檯燈同一組參數；強度 0 時不影響畫面）
+  const def = lightOf(meta), shadeNode = def && root.getObjectByName(def.node);
+  let spot = null;
+  const glowing = [];
+  if (shadeNode) {
+    spot = new THREE.SpotLight(0xffdcae, 0, 0, 1.22, 0.12, 2);
+    spot.castShadow = true;
+    spot.shadow.mapSize.set(1024, 1024);
+    spot.shadow.camera.near = 0.004; spot.shadow.camera.far = 8;
+    spot.shadow.bias = -0.0004;
+    spot.position.set(...def.at);
+    spot.target.position.set(...def.aim);
+    shadeNode.add(spot, spot.target);
+    for (const n of def.clear) { const o = root.getObjectByName(n); if (o) o.castShadow = false; }
+    for (const [n, k] of Object.entries(def.glow)) { const o = root.getObjectByName(n); if (o) glowing.push([o.material, k]); }
+  }
   const inst = {
     outer, meta, phase: 0,
+    lamp: spot && { spot },
+    setLight(on) {
+      if (!spot) return;
+      spot.intensity = on ? 1.4 : 0;
+      for (const [m, k] of glowing) m.emissiveIntensity = on ? k : 0;
+    },
     // 設定所有輸入（沒給的用預設值）
     set(values = {}) {
       for (const [id, { a, inp }] of Object.entries(acts)) {
@@ -123,7 +152,7 @@ export function instanceGlb(src, li) {
         }
       }
     },
-    dispose() { mixer.stopAllAction(); root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose()); }); },
+    dispose() { mixer.stopAllAction(); spot?.dispose(); root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose()); }); },
   };
   return inst;
 }

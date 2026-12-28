@@ -1,8 +1,8 @@
 // 在 2D 畫布上畫模擬出來的布：逐個三角形貼圖（遠的先畫），依皺褶角度加陰影
 // 立面圖（正對牆看，axis＝2）和平面圖（從上往下看，axis＝1）共用
-import { getImg } from './state.js?v=0.14.0';
-import { resolveFace, } from './faces.js?v=0.14.0';
-import { sheet } from './cloth.js?v=0.14.0';
+import { getImg } from './state.js?v=0.15.0';
+import { resolveFace, } from './faces.js?v=0.15.0';
+import { sheet } from './cloth.js?v=0.15.0';
 
 const LIGHT = { 2: [-0.35, 0.55, 0.76], 1: [-0.35, 0.8, -0.45] }; // 光從畫面左上方來
 

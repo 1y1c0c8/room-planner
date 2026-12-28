@@ -3,15 +3,15 @@ import {
   S, on, emit, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, undo, redo, histState,
   loadAll, flushSaves, newProject, newLayout, addProject, openProject, removeProject, saveProjectNow, pruneMeasures,
   saveLib, deleteLib, usage, putImage, delImage, getImg, saveSettings, exportData, importData,
-} from './state.js?v=0.14.0';
-import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.14.0';
-import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.14.0';
-import { Plan2D } from './plan2d.js?v=0.14.0';
-import { rectify } from './rectify.js?v=0.14.0';
-import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.14.0';
-import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.14.0';
-import { analyzeGlb, readoutAt, driveOf, forgetGlb } from './glbmodel.js?v=0.14.0';
-import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.14.0';
+} from './state.js?v=0.15.0';
+import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.15.0';
+import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.15.0';
+import { Plan2D } from './plan2d.js?v=0.15.0';
+import { rectify } from './rectify.js?v=0.15.0';
+import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.15.0';
+import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.15.0';
+import { analyzeGlb, readoutAt, driveOf, forgetGlb, lightOf } from './glbmodel.js?v=0.15.0';
+import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.15.0';
 
 const $ = s => document.querySelector(s);
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
@@ -19,7 +19,7 @@ const SHAPES = { box: '方塊傢俱', cyl: '圓形傢俱', rug: '地毯（矩形
 // 特製模型的配色（與 forsa.js 一致；這裡只放名稱與色票，避免一開頁面就載入 3D 函式庫）
 const MODEL_PALETTES = { mine: ['我的燈（黑・舊）', '#0b0b0c'], black: ['黑色', '#151516'], white: ['白色', '#efeee9'], nickel: ['鍍鎳', '#cfd0cd'], brass: ['黃銅色', '#c6a468'], turquoise: ['土耳其藍', '#2f9e9a'] };
 let forsaMod = null;
-const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.14.0'));
+const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.15.0'));
 const selBox = () => { const p = P(); return p && S.sel ? (p.room.boxes || []).find(b => b.id === S.sel) || null : null; };
 const hostOpts = (r, w) => `<option value="" ${!w.host ? 'selected' : ''}>牆面</option>` + (r.boxes || []).map((b, j) => `<option value="${b.id}" ${w.host === b.id ? 'selected' : ''}>${esc(nm(b, `量體 ${j + 1}`))} 正面（牆 ${b.wall + 1}）</option>`).join('');
 const glassOpts = w => [['clear', '透明'], ['frosted', '霧面（壓花）'], ['mirror', '反光（單向鏡）']]
@@ -261,6 +261,7 @@ function renderGlbInspector(box, it, li) {
     ${meta?.parts?.length ? `<label>單獨看<select data-k="part"><option value="">全部</option>${meta.parts.map(p => `<option value="${esc(p.id)}" ${it.part === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>` : ''}
     ${meta?.readouts?.length ? `<div class="readouts">${meta.readouts.map(r => `<div><span class="mute small">${esc(r.label)}</span> <b data-r="${esc(r.id)}"></b></div>`).join('')}</div>` : ''}
     <div class="btns">
+      ${lightOf(meta) ? `<button data-a="light" class="${it.light !== false ? 'on' : ''}">${it.light !== false ? '💡 燈開著' : '燈關著'}</button>` : ''}
       <button data-a="resetmotion">回到預設姿勢</button>
       <button data-a="lock" class="${it.locked ? 'on' : ''}">${it.locked ? '🔒 已鎖定' : '🔓 鎖定'}</button>
       <button data-a="edit">編輯物品</button><button data-a="del" class="danger">移出</button>
@@ -305,6 +306,7 @@ function renderGlbInspector(box, it, li) {
     if (a === 'edit') { openLibForm(li); return; }
     checkpoint();
     if (a === 'play') { it.play = !it.play; if (it.play && view === '2d') toast('切到 3D 就看得到它在動'); }
+    if (a === 'light') it.light = it.light === false;
     if (a === 'resetmotion') { it.motion = {}; it.play = false; it.part = undefined; }
     if (a === 'lock') it.locked = !it.locked;
     if (a === 'del') { L().items = L().items.filter(x => x.id !== it.id); S.sel = null; }
@@ -1465,7 +1467,7 @@ function setNight(on) {
   document.querySelectorAll('[data-night]').forEach(b => b.classList.toggle('on', night));
   if (night && sun.on) { sun.on = false; stopPlay(); applySun(); }
   v3d?.setNight(night);
-  if (night && !L()?.items.some(it => isModel(lib(it.libId)) && it.light !== false)) toast('房間裡沒有開著的燈，所以幾乎全暗');
+  if (night && !L()?.items.some(it => { const li = lib(it.libId); return (isModel(li) || (isGlb(li) && lightOf(li.glbMeta))) && it.light !== false; })) toast('房間裡沒有開著的燈，所以幾乎全暗');
 }
 document.querySelectorAll('[data-night]').forEach(b => { b.onclick = () => setNight(!night); });
 function stopPlay() { clearInterval(sun.timer); sun.timer = null; $('#sunPlay').textContent = '▶'; }
@@ -1601,7 +1603,7 @@ function openMenu() {
       <li><b>快捷鍵</b>：⌘Z 復原、⇧⌘Z 重做、方向鍵移動 1 cm（Shift 0.1 cm）、R 旋轉 90°、L 鎖定、Delete 移出、Esc 取消。</li>
       <li><b>3D 走動</b>：WASD／方向鍵移動、拖曳轉頭、Shift 快走、R／F 升降視線；手機用左下搖桿。</li>
     </ul>
-    <p class="mute small">v0.14.0・資料不會上傳到任何伺服器。</p>`);
+    <p class="mute small">v0.15.0・資料不會上傳到任何伺服器。</p>`);
   const el = m.el;
   el.querySelector('[data-k="stature"]').onchange = async e => {
     const v = toMM(e.target.value);
@@ -1668,7 +1670,7 @@ async function setView(v) {
     if (!v3d) {
       $('#v3d').innerHTML = '<div class="loading">載入 3D…</div>';
       try {
-        const { View3D } = await import('./view3d.js?v=0.14.0');
+        const { View3D } = await import('./view3d.js?v=0.15.0');
         $('#v3d').innerHTML = '';
         v3d = new View3D($('#v3d'), {
           onEye: cmv => { $('#eye').value = cmv; $('#eyeVal').textContent = cmv + ' cm'; },
@@ -1812,7 +1814,7 @@ on(what => {
 
 // ---------- 啟動 ----------
 // ---------- 版本檢查 ----------
-const APP_VERSION = '0.14.0';
+const APP_VERSION = '0.15.0';
 let lastCheck = 0;
 async function checkUpdate() {
   if (Date.now() - lastCheck < 60000 || location.protocol === 'file:') return;

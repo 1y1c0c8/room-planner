@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, isCloth, isThrow, getImg, radii } from './state.js?v=0.14.0';
-import { loadGlb, instanceGlb, driveOf } from './glbmodel.js?v=0.14.0';
-import { clothOf, throwOf, throwUnder } from './cloth.js?v=0.14.0';
-import { roundedBoxGeometry } from './rounded.js?v=0.14.0';
-import { resolveFace, faceDims } from './faces.js?v=0.14.0';
-import { createForsa, fullPose } from './forsa.js?v=0.14.0';
-import { buildRoom, wallEdges, isInterior, boxGeom, winDepth, beamGeom, skirtSegs, doorGeom, supportOf } from './geom.js?v=0.14.0';
-import { V, pointInPoly, segDist, clamp } from './util.js?v=0.14.0';
+import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, isCloth, isThrow, getImg, radii } from './state.js?v=0.15.0';
+import { loadGlb, instanceGlb, driveOf } from './glbmodel.js?v=0.15.0';
+import { clothOf, throwOf, throwUnder } from './cloth.js?v=0.15.0';
+import { roundedBoxGeometry } from './rounded.js?v=0.15.0';
+import { resolveFace, faceDims } from './faces.js?v=0.15.0';
+import { createForsa, fullPose } from './forsa.js?v=0.15.0';
+import { buildRoom, wallEdges, isInterior, boxGeom, winDepth, beamGeom, skirtSegs, doorGeom, supportOf } from './geom.js?v=0.15.0';
+import { V, pointInPoly, segDist, clamp } from './util.js?v=0.15.0';
 
 const M = 0.001; // mm → m
 const BODY_R = 180; // 走動時身體半徑（mm）
@@ -652,6 +652,10 @@ export class View3D {
       g.outer.userData.itemId = it.id;
       this.group.add(g.outer);
       this.glbs.set(it.id, g);
+      if (g.lamp) {
+        g.floor = (sup ? sup.h : 0) * M;
+        this.group.add(g.bounce = new THREE.PointLight(0xffd8a8, 0, 4, 2));
+      }
       this.applyGlb(it, g);
     }).catch(e => console.warn('模型載入失敗', e));
   }
@@ -661,6 +665,7 @@ export class View3D {
     if (drive && it.play) vals[drive.id] = (vals[drive.id] ?? drive.default ?? drive.min) + g.phase;
     g.set(vals);
     g.isolate(it.part || '');
+    if (g.lamp) { g.setLight(it.light !== false); this.placeBounce(g, it); }
   }
   // 面板調滑桿時即時更新，不重建整個場景
   updateGlb(it) {
