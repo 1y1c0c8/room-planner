@@ -1,8 +1,8 @@
 // 全域狀態、存檔、復原/重做、物品庫、圖片、備份匯出入
-import { db } from './db.js?v=0.15.0';
-import { uid } from './util.js?v=0.15.0';
-import { buildRoom, wallEdges, doorFrame, doorLeafH } from './geom.js?v=0.15.0';
-import { faceTexIds } from './faces.js?v=0.15.0';
+import { db } from './db.js?v=0.16.0';
+import { uid } from './util.js?v=0.16.0';
+import { buildRoom, wallEdges, doorFrame, doorLeafH } from './geom.js?v=0.16.0';
+import { faceTexIds } from './faces.js?v=0.16.0';
 
 export const S = {
   library: [],
@@ -24,7 +24,7 @@ export const isModel = li => !!li && li.shape === 'model'; // 特製模型（目
 export const isGlb = li => !!li && li.shape === 'glb'; // 匯入的 3D 模型（.glb，可帶可動資料）
 export const onTop = li => isModel(li) || isGlb(li); // 會坐到底下傢俱頂面的物件
 export const isRound = li => !!li && (li.shape === 'cyl' || li.shape === 'rugRound' || li.shape === 'model');
-export const isWall = li => !!li && (li.shape === 'wall' || li.shape === 'cloth'); // 牆面物件：畫、海報、鏡子、垂墜的布
+export const isWall = li => !!li && (li.shape === 'wall' || li.shape === 'cloth' || (li.shape === 'glb' && !!li.hang)); // 牆面物件：畫、海報、鏡子、垂墜的布、掛在牆上的 3D 模型
 export const isCloth = li => !!li && li.shape === 'cloth'; // 布：用釘子固定，模擬自然下垂
 export const isThrow = li => !!li && li.shape === 'throw'; // 披蓋的布：桌巾、床罩，落在底下的傢俱上
 // 圓角（mm）：R＝俯視圓角、r＝邊緣圓角（only 方塊傢俱；矩形地毯只有 R），超過尺寸就夾到最大
@@ -143,7 +143,7 @@ export function autoHostDoors(p) {
   let n = 0;
   for (const l of p.layouts) for (const it of l.items) {
     const li = lib(it.libId);
-    if (!li || !isWall(li) || isCloth(li) || !ok(it.off) || !ok(it.elev)) continue; // 布不貼門片
+    if (!li || !isWall(li) || isCloth(li) || isGlb(li) || !ok(it.off) || !ok(it.elev)) continue; // 布和 3D 模型不貼門片
     const cur = it.host ? doors.find(d => d.id === it.host) : null;
     const t = (cur ? cur.off : 0) + it.off;
     const on = d => d.wall === it.wall && t > d.off + doorFrame(d) && t < d.off + d.w - doorFrame(d) && it.elev < doorLeafH(d);
@@ -169,6 +169,12 @@ export function sanitizeProject(p) {
     // 貼在門上的物件：門被刪了就改回掛在牆上
     if (it.host && !doors.has(it.host)) { it.host = null; fixed++; }
     if (isWall(li)) {
+      // 原本放在地上、改成掛牆的：掛到離它最近的那面牆
+      if (!ok(it.wall) && ok(it.x) && ok(it.y)) {
+        const near = walls.map((w, i) => ({ i, t: (it.x - w.a.x) * w.u.x + (it.y - w.a.y) * w.u.y, d: Math.abs((it.x - w.a.x) * w.n.x + (it.y - w.a.y) * w.n.y), len: w.len }))
+          .map(o => ({ ...o, d: o.d + Math.max(0, -o.t, o.t - o.len) })).sort((a, b) => a.d - b.d)[0];
+        it.wall = near.i; it.off = Math.round(Math.min(Math.max(near.t, li.w / 2), Math.max(li.w / 2, near.len - li.w / 2))); fixed++;
+      }
       if (!ok(it.wall) || !walls[it.wall]) { it.wall = 0; fixed++; }
       if (!ok(it.off)) { it.off = Math.round(walls[it.wall].len / 2); fixed++; }
       if (!ok(it.elev)) { it.elev = Math.min(Math.max(li.h / 2 + 50, 1450), H - li.h / 2 - 50); fixed++; }

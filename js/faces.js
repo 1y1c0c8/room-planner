@@ -38,7 +38,7 @@ export function faceOrient(li, key) {
   return '正對著這一面拍，照片上方＝物件上方';
 }
 
-const mainFace = li => (['wall', 'cloth', 'throw'].includes(li.shape) ? 'front' : 'top');
+const mainFace = li => (['wall', 'cloth', 'throw', 'glb'].includes(li.shape) ? 'front' : 'top');
 const plain = li => ({ kind: 'color', color: li.color || '#cbbfae' });
 
 // 算出某一面最後長什麼樣子：{ kind:'color', color } | { kind:'photo'|'tile'|'extend', tex, tileW, tileH, edge, flip }

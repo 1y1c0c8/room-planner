@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, isCloth, isThrow, getImg, radii } from './state.js?v=0.15.0';
-import { loadGlb, instanceGlb, driveOf } from './glbmodel.js?v=0.15.0';
-import { clothOf, throwOf, throwUnder } from './cloth.js?v=0.15.0';
-import { roundedBoxGeometry } from './rounded.js?v=0.15.0';
-import { resolveFace, faceDims } from './faces.js?v=0.15.0';
-import { createForsa, fullPose } from './forsa.js?v=0.15.0';
-import { buildRoom, wallEdges, isInterior, boxGeom, winDepth, beamGeom, skirtSegs, doorGeom, supportOf } from './geom.js?v=0.15.0';
-import { V, pointInPoly, segDist, clamp } from './util.js?v=0.15.0';
+import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, isCloth, isThrow, getImg, radii } from './state.js?v=0.16.0';
+import { loadGlb, instanceGlb, driveOf } from './glbmodel.js?v=0.16.0';
+import { clothOf, throwOf, throwUnder } from './cloth.js?v=0.16.0';
+import { roundedBoxGeometry } from './rounded.js?v=0.16.0';
+import { resolveFace, faceDims } from './faces.js?v=0.16.0';
+import { createForsa, fullPose } from './forsa.js?v=0.16.0';
+import { buildRoom, wallEdges, isInterior, boxGeom, winDepth, beamGeom, skirtSegs, doorGeom, supportOf } from './geom.js?v=0.16.0';
+import { V, pointInPoly, segDist, clamp } from './util.js?v=0.16.0';
 
 const M = 0.001; // mm → m
 const BODY_R = 180; // 走動時身體半徑（mm）
@@ -425,6 +425,7 @@ export class View3D {
       const li = lib(it.libId);
       if (!li) continue;
       if (isWall(li)) {
+        if (isGlb(li)) { this.makeGlb(it, li, lay, walls); continue; }
         if (isCloth(li)) { const m = this.makeCloth(it, li, walls, lay); if (m) this.group.add(m); continue; }
         if (it.host && leafOf.has(it.host)) { this.makeDoorArt(it, li, leafOf.get(it.host)); continue; }
         const m = this.makeArt(it, li, walls); if (m) this.group.add(m); continue;
@@ -641,14 +642,21 @@ export class View3D {
     t = clamp(t, 0.05, 1.2);
     l.bounce.position.copy(p).addScaledVector(d, t).add(new THREE.Vector3(0, 0.12, 0));
   }
-  // 匯入的 3D 模型：非同步載入，載好才放進場景；坐在底下傢俱的頂面
-  makeGlb(it, li, lay) {
-    const gen = this.gen, sup = supportOf(lay, it, lib);
+  // 匯入的 3D 模型：非同步載入，載好才放進場景；坐在底下傢俱的頂面，或背面貼牆掛著（傳 walls）
+  makeGlb(it, li, lay, walls = null) {
+    const gen = this.gen, W = walls?.[it.wall], sup = W ? null : supportOf(lay, it, lib);
+    if (walls && !W) return;
     loadGlb(li.glb).then(src => {
       if (!src || gen !== this.gen) return;
       const g = instanceGlb(src, li);
-      g.outer.position.set(it.x * M, (sup ? sup.h : 0) * M, it.y * M);
-      g.outer.rotation.y = (-it.rot * Math.PI) / 180;
+      if (W) {
+        const c = V.add(V.add(W.a, V.scale(W.u, it.off)), V.scale(W.n, li.d / 2 + 1));
+        g.outer.position.set(c.x * M, (it.elev - li.h / 2) * M, c.y * M); // 模型原點＝外框底部中心
+        g.outer.rotation.y = Math.atan2(W.n.x, W.n.y); // 模型的正面（+z）朝房內
+      } else {
+        g.outer.position.set(it.x * M, (sup ? sup.h : 0) * M, it.y * M);
+        g.outer.rotation.y = (-it.rot * Math.PI) / 180;
+      }
       g.outer.userData.itemId = it.id;
       this.group.add(g.outer);
       this.glbs.set(it.id, g);
@@ -672,7 +680,7 @@ export class View3D {
     const g = this.glbs.get(it.id);
     if (!g) return;
     if (!it.play) g.phase = 0;
-    g.outer.rotation.y = (-it.rot * Math.PI) / 180;
+    if (!isWall(lib(it.libId))) g.outer.rotation.y = (-it.rot * Math.PI) / 180;
     this.applyGlb(it, g);
   }
   // 播放中的模型：主驅動照原本的速度往前走（不存檔，只是看）

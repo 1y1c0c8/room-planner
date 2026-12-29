@@ -2,7 +2,7 @@
 // 可動模型＝Teardown 匯出的格式：每個「輸入」（曲軸角度、收放、爆炸圖…）是一段動畫，動畫的時間軸就是輸入值
 // （規格：github.com/1y1c0c8/teardown 的 docs/EXPORT.md）。一般 .glb 沒有這些資料，就當靜態模型。
 import * as THREE from 'three';
-import { db } from './db.js?v=0.15.0';
+import { db } from './db.js?v=0.16.0';
 
 let loaderP = null;
 const loader = () => (loaderP ||= import('three/addons/loaders/GLTFLoader.js').then(m => new m.GLTFLoader()));
@@ -38,6 +38,22 @@ export async function analyzeGlb(blob, scale = 1) {
     hull: hull(pts).map(([x, y]) => [Math.round(x), Math.round(y)]),
     meta: meta ? slimMeta(meta) : null,
   };
+}
+// 正面圖（去背 PNG）：掛在牆上的模型在牆面視圖、物品庫縮圖用；畫面剛好是模型外框
+export async function frontImage(blob) {
+  const { scene } = await parseGlb(await blob.arrayBuffer());
+  const box = new THREE.Box3().setFromObject(scene), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const k = 900 / Math.max(sz.x, sz.y), r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  try {
+    r.setSize(Math.max(1, Math.round(sz.x * k)), Math.max(1, Math.round(sz.y * k)), false);
+    const s = new THREE.Scene(), sun = new THREE.DirectionalLight(0xffffff, 2);
+    sun.position.set(-1, 2, 3);
+    s.add(scene, new THREE.HemisphereLight(0xffffff, 0x9a958c, 2.2), sun);
+    const cam = new THREE.OrthographicCamera(-sz.x / 2, sz.x / 2, sz.y / 2, -sz.y / 2, 0, sz.z * 1.2 + 0.02);
+    cam.position.set(c.x, c.y, box.max.z + sz.z * 0.1 + 0.01);
+    r.render(s, cam);
+    return await new Promise(ok => r.domElement.toBlob(ok, 'image/png'));
+  } finally { r.dispose(); r.forceContextLoss(); }
 }
 // 物品庫裡只留介面需要的部分（數值表照存，面板要顯示讀數）
 const slimMeta = m => ({ title: m.title, about: m.about, inputs: m.inputs, parts: m.parts || [], readouts: m.readouts || [] });

@@ -1,11 +1,11 @@
 // 2D 平面編輯器：擺放、旋轉、以任意邊為基準設定距離、量測線
-import { clothOf, throwOf, setLazy } from './cloth.js?v=0.15.0';
-import { clothBitmap } from './clothdraw.js?v=0.15.0';
-import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, emit, getImg, radii } from './state.js?v=0.15.0';
-import { resolveFace } from './faces.js?v=0.15.0';
-import { Elev } from './elev.js?v=0.15.0';
-import { V, segDist, cm, uid, clamp, normDeg } from './util.js?v=0.15.0';
-import { buildRoom, wallEdges, itemEdges, itemCorners, doorGeom, refEdges, refKey, isParallel, measureGeom, cornerName, WALL_T, isInterior, winDepth, nm, beamGeom, skirtSegs, supportOf } from './geom.js?v=0.15.0';
+import { clothOf, throwOf, setLazy } from './cloth.js?v=0.16.0';
+import { clothBitmap } from './clothdraw.js?v=0.16.0';
+import { S, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, emit, getImg, radii } from './state.js?v=0.16.0';
+import { resolveFace } from './faces.js?v=0.16.0';
+import { Elev } from './elev.js?v=0.16.0';
+import { V, segDist, cm, uid, clamp, normDeg } from './util.js?v=0.16.0';
+import { buildRoom, wallEdges, itemEdges, itemCorners, doorGeom, refEdges, refKey, isParallel, measureGeom, cornerName, WALL_T, isInterior, winDepth, nm, beamGeom, skirtSegs, supportOf } from './geom.js?v=0.16.0';
 
 const C = {
   bg: '#f4f1ec', grid: 'rgba(70,55,40,.06)', gridMaj: 'rgba(70,55,40,.14)',
@@ -19,7 +19,7 @@ let forsa = null, forsaLoading = false;
 function needForsa() {
   if (forsa || forsaLoading) return;
   forsaLoading = true;
-  import('./forsa.js?v=0.15.0').then(m => { forsa = m; emit('images'); }).catch(() => { forsaLoading = false; });
+  import('./forsa.js?v=0.16.0').then(m => { forsa = m; emit('images'); }).catch(() => { forsaLoading = false; });
 }
 
 export class Plan2D {
@@ -358,14 +358,17 @@ export class Plan2D {
         if (V.dot(V.sub(b, a), W.u) < 0) [a, b] = [b, a];
         th = Math.max(bx.z1, 7 / s);
       }
-      out.push({ kind: 'art', id: it.id, wall: it.wall, label: li.name, li, quad: [a, b, V.add(b, V.scale(W.n, th)), V.add(a, V.scale(W.n, th))], a, b, W });
+      // 掛在牆上的 3D 模型：畫俯視輪廓（模型的 +x＝面對牆時的右手邊，+z＝朝房內）
+      const o = V.add(V.add(W.a, V.scale(W.u, it.off)), V.scale(W.n, li.d / 2)), rt = { x: W.n.y, y: -W.n.x };
+      const outline = isGlb(li) && li.hull?.length > 2 ? li.hull.map(([x, y]) => V.add(o, V.add(V.scale(rt, x), V.scale(W.n, y)))) : null;
+      out.push({ kind: 'art', outline, id: it.id, wall: it.wall, label: li.name, li, quad: [a, b, V.add(b, V.scale(W.n, th)), V.add(a, V.scale(W.n, th))], a, b, W });
     }
     return out;
   }
   drawWallThings(ctx, D) {
     const s = this.scale;
     for (const t of this.wallThings(D)) {
-      ctx.beginPath(); t.quad.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath();
+      ctx.beginPath(); (t.outline || t.quad).forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath();
       if (t.kind === 'box') {
         ctx.fillStyle = 'rgba(120,110,100,.12)'; ctx.fill();
         ctx.setLineDash([6 / s, 4 / s]); ctx.strokeStyle = '#6b5f52'; ctx.lineWidth = 1.3 / s; ctx.stroke(); ctx.setLineDash([]);
@@ -377,7 +380,8 @@ export class Plan2D {
           ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
         }
       } else {
-        ctx.fillStyle = t.li.color; ctx.fill();
+        ctx.save(); if (t.outline) ctx.globalAlpha = 0.55;
+        ctx.fillStyle = t.li.color; ctx.fill(); ctx.restore();
         ctx.strokeStyle = '#6b5f52'; ctx.lineWidth = 1.2 / s; ctx.stroke();
       }
     }

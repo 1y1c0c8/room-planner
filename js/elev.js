@@ -1,10 +1,10 @@
 // 牆面立面圖：正對一面牆，擺放牆面物件（畫、海報）與窗戶，可用任意邊設定距離
-import { S, P, L, lib, isRug, isWall, isCloth, getImg, checkpoint, changed, emit, radii } from './state.js?v=0.15.0';
-import { clothOf, clothEnv, drape, pinsOf, limitPin } from './cloth.js?v=0.15.0';
-import { clothBitmap } from './clothdraw.js?v=0.15.0';
-import { resolveFace, faceToward } from './faces.js?v=0.15.0';
-import { V, segDist, cm, clamp } from './util.js?v=0.15.0';
-import { buildRoom, wallEdges, itemCorners, isParallel, cornerName, WALL_T, nm, beamGeom, skirtSegs, doorFrame, doorLeafH } from './geom.js?v=0.15.0';
+import { S, P, L, lib, isRug, isWall, isGlb, isCloth, getImg, checkpoint, changed, emit, radii } from './state.js?v=0.16.0';
+import { clothOf, clothEnv, drape, pinsOf, limitPin } from './cloth.js?v=0.16.0';
+import { clothBitmap } from './clothdraw.js?v=0.16.0';
+import { resolveFace, faceToward } from './faces.js?v=0.16.0';
+import { V, segDist, cm, clamp } from './util.js?v=0.16.0';
+import { buildRoom, wallEdges, itemCorners, isParallel, cornerName, WALL_T, nm, beamGeom, skirtSegs, doorFrame, doorLeafH } from './geom.js?v=0.16.0';
 
 const C = { accent: '#2f7d76', hot: '#d0612a', ink: '#2b2824', dim: '#2f7d76', dark: '#3b3631' };
 const NEAR = 800; // 離牆多近的傢俱要畫出側影（mm）
@@ -281,8 +281,8 @@ export class Elev {
         ctx.lineWidth = 1.5; ctx.stroke();
       } else {
         const fc = resolveFace(o.li, o.ref.showBack ? 'back' : 'front');
-        ctx.fillStyle = fc.kind === 'color' ? fc.color : o.li.color; ctx.fill();
-        const img = fc.tex ? getImg(fc.tex) : null;
+        const img = fc.tex ? getImg(fc.tex) : null, model = isGlb(o.li); // 3D 模型的正面圖是去背的，不鋪底色
+        ctx.fillStyle = fc.kind === 'color' ? fc.color : o.li.color; if (!model) ctx.fill(); else if (!img) { ctx.save(); ctx.globalAlpha = 0.4; ctx.fill(); ctx.restore(); }
         if (img) {
           if (fc.kind !== 'tile') {
             if (fc.flip) { ctx.save(); ctx.translate(r.x + r.w, r.y); ctx.scale(-1, 1); ctx.drawImage(img, 0, 0, r.w, r.h); ctx.restore(); }
@@ -298,7 +298,8 @@ export class Elev {
         }
         this.rect(ctx, o.x - o.w / 2, o.z - o.h / 2, o.x + o.w / 2, o.z + o.h / 2);
         ctx.strokeStyle = 'rgba(40,30,20,.55)'; ctx.lineWidth = 1.5;
-        if (o.outside) ctx.setLineDash([5, 4]);
+        if (o.outside || model) ctx.setLineDash([5, 4]);
+        if (model) ctx.lineWidth = 1;
         ctx.stroke(); ctx.setLineDash([]);
       }
       const c = this.toS({ x: o.x, y: o.z - o.h / 2 });

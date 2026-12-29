@@ -3,15 +3,16 @@ import {
   S, on, emit, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, undo, redo, histState,
   loadAll, flushSaves, newProject, newLayout, addProject, openProject, removeProject, saveProjectNow, pruneMeasures,
   saveLib, deleteLib, usage, putImage, delImage, getImg, saveSettings, exportData, importData,
-} from './state.js?v=0.15.0';
-import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.15.0';
-import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.15.0';
-import { Plan2D } from './plan2d.js?v=0.15.0';
-import { rectify } from './rectify.js?v=0.15.0';
-import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.15.0';
-import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.15.0';
-import { analyzeGlb, readoutAt, driveOf, forgetGlb, lightOf } from './glbmodel.js?v=0.15.0';
-import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.15.0';
+} from './state.js?v=0.16.0';
+import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.16.0';
+import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.16.0';
+import { Plan2D } from './plan2d.js?v=0.16.0';
+import { rectify } from './rectify.js?v=0.16.0';
+import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.16.0';
+import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.16.0';
+import { db } from './db.js?v=0.16.0';
+import { analyzeGlb, frontImage, readoutAt, driveOf, forgetGlb, lightOf } from './glbmodel.js?v=0.16.0';
+import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.16.0';
 
 const $ = s => document.querySelector(s);
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
@@ -19,7 +20,7 @@ const SHAPES = { box: '方塊傢俱', cyl: '圓形傢俱', rug: '地毯（矩形
 // 特製模型的配色（與 forsa.js 一致；這裡只放名稱與色票，避免一開頁面就載入 3D 函式庫）
 const MODEL_PALETTES = { mine: ['我的燈（黑・舊）', '#0b0b0c'], black: ['黑色', '#151516'], white: ['白色', '#efeee9'], nickel: ['鍍鎳', '#cfd0cd'], brass: ['黃銅色', '#c6a468'], turquoise: ['土耳其藍', '#2f9e9a'] };
 let forsaMod = null;
-const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.15.0'));
+const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.16.0'));
 const selBox = () => { const p = P(); return p && S.sel ? (p.room.boxes || []).find(b => b.id === S.sel) || null : null; };
 const hostOpts = (r, w) => `<option value="" ${!w.host ? 'selected' : ''}>牆面</option>` + (r.boxes || []).map((b, j) => `<option value="${b.id}" ${w.host === b.id ? 'selected' : ''}>${esc(nm(b, `量體 ${j + 1}`))} 正面（牆 ${b.wall + 1}）</option>`).join('');
 const glassOpts = w => [['clear', '透明'], ['frosted', '霧面（壓花）'], ['mirror', '反光（單向鏡）']]
@@ -238,7 +239,7 @@ const BUILTIN_GLB = [
 const GLB_UNIT = { deg: '°', rad: ' rad', mm: ' mm', bar: ' bar' };
 const fmtIn = (inp, v) => (inp.unit === 'deg' ? `${Math.round(v)}°` : inp.unit === 'rad' ? `${Math.round((v * 180) / Math.PI)}°` : inp.unit ? `${+v.toFixed(2)}${GLB_UNIT[inp.unit] || ' ' + inp.unit}` : `${Math.round(((v - inp.min) / (inp.max - inp.min || 1)) * 100)}%`);
 function renderGlbInspector(box, it, li) {
-  const sup = supportOf(L(), it, lib);
+  const hung = isWall(li), walls = wallsNow(), sup = hung ? null : supportOf(L(), it, lib);
   const meta = li.glbMeta, drive = driveOf(meta);
   const val = inp => it.motion?.[inp.id] ?? inp.default ?? inp.min;
   box.hidden = false;
@@ -248,10 +249,12 @@ function renderGlbInspector(box, it, li) {
     return `<label class="slider"><span class="top"><span>${esc(inp.label)}</span><span data-v="${esc(inp.id)}">${fmtIn(inp, val(inp))}</span></span><input type="range" data-in="${esc(inp.id)}" min="${inp.min}" max="${inp.max}" step="${step}" value="${val(inp)}"></label>`;
   }).join('');
   box.innerHTML = `
-    <div class="ihead"><div><b>${esc(li.name)}</b><div class="mute small">3D 模型・${cm(li.w)} × ${cm(li.d)} × ${cm(li.h)} cm・${sup ? `放在「${esc(sup.name)}」上（高 ${cm(sup.h)} cm）` : '放在地板上'}</div></div>
+    <div class="ihead"><div><b>${esc(li.name)}</b><div class="mute small">3D 模型・${cm(li.w)} × ${cm(li.d)} × ${cm(li.h)} cm・${hung ? '掛在牆上' : sup ? `放在「${esc(sup.name)}」上（高 ${cm(sup.h)} cm）` : '放在地板上'}</div></div>
       <button class="ghost x" data-a="close" title="取消選取">✕</button></div>
+    ${hung ? `<div class="form"><label>掛在<select data-k="wall">${walls.map((w, i) => `<option value="${i}" ${it.wall === i ? 'selected' : ''}>${wallName(i, walls.length)}</option>`).join('')}</select></label>
+      <label>中心離地（cm）<input data-k="elev" type="number" inputmode="decimal" step="0.1" value="${cm(it.elev)}"></label></div>` : ''}
     <div class="msliders">
-      <label class="slider"><span class="top"><span>整個模型旋轉</span><span data-v="rot">${Math.round(it.rot)}°</span></span><input type="range" data-in="rot" min="0" max="359" step="1" value="${Math.round(it.rot)}"></label>
+      ${hung ? '' : `<label class="slider"><span class="top"><span>整個模型旋轉</span><span data-v="rot">${Math.round(it.rot)}°</span></span><input type="range" data-in="rot" min="0" max="359" step="1" value="${Math.round(it.rot)}"></label>`}
       ${sliders}
     </div>
     ${drive ? `<div class="btns">
@@ -266,7 +269,7 @@ function renderGlbInspector(box, it, li) {
       <button data-a="lock" class="${it.locked ? 'on' : ''}">${it.locked ? '🔒 已鎖定' : '🔓 鎖定'}</button>
       <button data-a="edit">編輯物品</button><button data-a="del" class="danger">移出</button>
     </div>
-    <p class="tip">${meta ? (meta.inputs.some(i => i.advance) ? '這個模型會走路：播放時在原地踏步（不會真的走出去）。' : '') + '滑桿和播放只改模型的姿勢；拖到桌上會自動坐到桌面。在 3D 裡點模型也能選取。' : '這個模型沒有可動資料，只能擺放。用 Teardown 匯出的機械模型才有可動零件。'}</p>`;
+    <p class="tip">${meta ? (meta.inputs.some(i => i.advance) ? '這個模型會走路：播放時在原地踏步（不會真的走出去）。' : '') + '滑桿和播放只改模型的姿勢；' + (hung ? '位置在牆面視圖裡拖曳，點外框的邊可以設定精確距離。' : '拖到桌上會自動坐到桌面。') + '在 3D 裡點模型也能選取。' : '這個模型沒有可動資料，只能擺放。用 Teardown 匯出的機械模型才有可動零件。'}</p>`;
   const showReadouts = () => {
     for (const r of meta?.readouts || []) {
       const inp = meta.inputs.find(i => i.id === r.input), el = box.querySelector(`[data-r="${r.id}"]`);
@@ -294,6 +297,14 @@ function renderGlbInspector(box, it, li) {
     if (e.target.dataset.in) { dragging = false; changed(); return; }
     const k = e.target.dataset.k;
     if (!k) return;
+    if (k === 'wall') {
+      const wi = +e.target.value;
+      checkpoint();
+      it.wall = wi; it.off = Math.max(li.w / 2, Math.min(it.off, walls[wi].len - li.w / 2)); changed();
+      plan.openWall(wi, it.id);
+      return;
+    }
+    if (k === 'elev') { const v = toMM(e.target.value); if (v >= 0) { checkpoint(); it.elev = v; changed(); } return; }
     checkpoint();
     if (k === 'speed') it.speed = +e.target.value;
     if (k === 'part') it.part = e.target.value || undefined;
@@ -500,6 +511,7 @@ function renderInspector() {
   const li = lib(it.libId);
   if (!li) { box.hidden = true; return; }
   if (isCloth(li)) return renderClothInspector(box, it, li);
+  if (isWall(li) && isGlb(li)) return renderGlbInspector(box, it, li);
   if (isWall(li)) return renderArtInspector(box, it, li);
   box.hidden = false;
   box.innerHTML = `
@@ -623,7 +635,7 @@ function renderLib() {
       return `<div class="libCard" data-id="${li.id}">
         ${thumbHTML(li)}
         <div class="lc-main"><b>${esc(li.name)}</b>
-          <div class="mute small">${isWall(li) ? `${cm(li.w)} × ${cm(li.h)} cm・厚 ${cm(li.d)}` : `${cm(li.w)} × ${cm(li.d)} × ${cm(li.h)} cm`}</div>
+          <div class="mute small">${isWall(li) && !isGlb(li) ? `${cm(li.w)} × ${cm(li.h)} cm・厚 ${cm(li.d)}` : `${cm(li.w)} × ${cm(li.d)} × ${cm(li.h)} cm`}</div>
           <div class="tags">${isRug(li) ? '<span class="tag">地毯</span>' : ''}${isCloth(li) || isThrow(li) ? '<span class="tag">布</span>' : isWall(li) ? '<span class="tag">牆面</span>' : ''}${(li.tags || []).map(t => `<button class="tag ${libFilter.has(t) ? 'on' : ''}" data-a="tag" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}${n ? `<span class="tag on">此方案 ×${n}</span>` : ''}</div>
         </div>
         <div class="lc-act"><button data-a="place" class="primary">放入</button><button data-a="edit">編輯</button></div>
@@ -649,6 +661,7 @@ function placeItem(li) {
     const walls = wallsNow(), wi = plan.ev ? plan.ev.wall : 0, H = P().room.height;
     checkpoint();
     const it = { id: uid(), libId: li.id, wall: wi, off: Math.round(walls[wi].len / 2), elev: Math.min(Math.max(li.h / 2 + 50, 1450), H - li.h / 2 - 50), locked: false };
+    if (isGlb(li)) { it.motion = {}; it.play = false; }
     lay.items.push(it);
     changed();
     if (isMobile()) closeSheet();
@@ -694,6 +707,7 @@ function openLibForm(src) {
         <div>內建模型<div class="glbpick" data-builtin>${BUILTIN_GLB.map(b => `<button type="button" data-bg="${b.file}">${b.name}</button>`).join('')}</div></div>
         <label>或自己選模型檔（.glb）<input type="file" data-glbfile accept=".glb,model/gltf-binary"></label>
         <label>縮放（%）<input data-f="glbScale" type="number" inputmode="decimal" step="1" min="1" value="${Math.round((f.glbScale || 1) * 100)}"></label>
+        <label>放法<select data-f="hang"><option value="">放在地上或桌上</option><option value="1" ${f.hang ? 'selected' : ''}>掛在牆上（背面貼牆）</option></select></label>
         <p class="mute small" data-glbinfo></p>
         <p class="mute small">.glb 是通用的 3D 模型格式，以公尺為單位；尺寸會自動量出來。用 Teardown 匯出的機械模型會保留可動零件（例如曲軸、起落架），放進空間後在右側面板用滑桿驅動。</p>
       </div>
@@ -994,9 +1008,20 @@ function openLibForm(src) {
       f.glbScale = k; f.w = Math.round(b.w * k); f.d = Math.round(b.d * k); f.h = Math.round(b.h * k);
       f.hull = b.hull.map(([x, y]) => [Math.round(x * k), Math.round(y * k)]);
       f.texMode = 'none'; f.faces = {};
+      const hang = !!q('[data-f="hang"]').value;
+      if (hang) f.hang = true; else delete f.hang;
+      // 掛牆的模型要一張正面圖給牆面視圖用；拍不出來就只畫外框
+      if (!hang) f.tex = null;
+      else if (glbNew || !f.tex || src?.shape !== 'glb') {
+        const blob = glbNew ? glbNew.blob : (await db.get('images', f.glb))?.blob;
+        try { const im = blob && await frontImage(blob); f.tex = im ? await putImage(im) : null; } catch (err) { console.warn(err); f.tex = null; }
+      }
+      if (f.tex) f.texMode = 'fit';
+      newBlob = null;
       if (glbNew) { if (f.glb) forgetGlb(f.glb); f.glb = await putImage(glbNew.blob); }
       if (src?.shape !== 'glb') f.color = '#8a8f98';
     }
+    if (f.shape !== 'glb') delete f.hang;
     if (!(f.w > 0 && f.d > 0 && f.h > 0)) { toast('寬、深、高都要大於 0'); return; }
     if (f.shape !== 'model' && f.shape !== 'glb') f.color = q('[data-f="color"]').value;
     if (f.shape === 'cloth' || f.shape === 'throw') f.drape = q('[data-f="drape"]').value; else delete f.drape;
@@ -1603,7 +1628,7 @@ function openMenu() {
       <li><b>快捷鍵</b>：⌘Z 復原、⇧⌘Z 重做、方向鍵移動 1 cm（Shift 0.1 cm）、R 旋轉 90°、L 鎖定、Delete 移出、Esc 取消。</li>
       <li><b>3D 走動</b>：WASD／方向鍵移動、拖曳轉頭、Shift 快走、R／F 升降視線；手機用左下搖桿。</li>
     </ul>
-    <p class="mute small">v0.15.0・資料不會上傳到任何伺服器。</p>`);
+    <p class="mute small">v0.16.0・資料不會上傳到任何伺服器。</p>`);
   const el = m.el;
   el.querySelector('[data-k="stature"]').onchange = async e => {
     const v = toMM(e.target.value);
@@ -1670,7 +1695,7 @@ async function setView(v) {
     if (!v3d) {
       $('#v3d').innerHTML = '<div class="loading">載入 3D…</div>';
       try {
-        const { View3D } = await import('./view3d.js?v=0.15.0');
+        const { View3D } = await import('./view3d.js?v=0.16.0');
         $('#v3d').innerHTML = '';
         v3d = new View3D($('#v3d'), {
           onEye: cmv => { $('#eye').value = cmv; $('#eyeVal').textContent = cmv + ' cm'; },
@@ -1814,7 +1839,7 @@ on(what => {
 
 // ---------- 啟動 ----------
 // ---------- 版本檢查 ----------
-const APP_VERSION = '0.15.0';
+const APP_VERSION = '0.16.0';
 let lastCheck = 0;
 async function checkUpdate() {
   if (Date.now() - lastCheck < 60000 || location.protocol === 'file:') return;

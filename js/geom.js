@@ -1,5 +1,5 @@
 // 幾何：房間多邊形、牆、門、物件的邊，以及「可作為距離基準的邊」
-import { V, polyArea } from './util.js?v=0.15.0';
+import { V, polyArea } from './util.js?v=0.16.0';
 
 export const WALL_T = 100; // 2D 顯示用的牆厚（mm）
 
@@ -132,7 +132,7 @@ export function refEdges(p, lay, libFn, walls) {
   }));
   for (const it of lay.items) {
     const li = libFn(it.libId);
-    if (!li || li.shape === 'wall' || li.shape === 'cloth') continue;
+    if (!li || li.shape === 'wall' || li.shape === 'cloth' || (li.shape === 'glb' && li.hang)) continue;
     for (const e of itemEdges(it, li)) out.push({
       ref: { k: 'item', id: it.id, e: e.i }, kind: 'item', owner: it.id,
       a: e.a, b: e.b, u: e.u, n: e.n, len: e.len, mid: e.mid, label: li.name,
