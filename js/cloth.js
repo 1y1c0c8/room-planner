@@ -4,7 +4,7 @@
 //    釘子 it.pins = [{ u, v, x, y }]：(u,v)＝布上的點（0–1，u 從左、v 從上緣量），(x,y)＝釘在牆上的位置（相對錨點）
 //  throw（披蓋：桌巾、床罩）：以平面圖上的中心（it.x, it.y）、地板為原點，跟著 it.rot 轉；x＝寬、z＝長（2D 往下）、y＝往上
 //    攤平從上方放下，落在底下的傢俱上
-import { V } from './util.js?v=0.16.0';
+import { V } from './util.js?v=0.17.0';
 
 export const DRAPES = {
   soft: ['柔軟（絲巾、薄紗）', 0.015, 0.25],
@@ -87,7 +87,7 @@ function getWorker() {
   worker = false;
   if (typeof window === 'undefined' || typeof Worker === 'undefined') return worker;
   try {
-    const w = new Worker(new URL('./clothworker.js?v=0.16.0', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./clothworker.js?v=0.17.0', import.meta.url), { type: 'module' });
     w.onmessage = e => {
       const { key, id, r } = e.data;
       pendingKeys.delete(key);

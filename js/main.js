@@ -3,16 +3,16 @@ import {
   S, on, emit, P, L, lib, isRug, isRound, isWall, isModel, isGlb, onTop, isCloth, isThrow, selItem, checkpoint, changed, undo, redo, histState,
   loadAll, flushSaves, newProject, newLayout, addProject, openProject, removeProject, saveProjectNow, pruneMeasures,
   saveLib, deleteLib, usage, putImage, delImage, getImg, saveSettings, exportData, importData,
-} from './state.js?v=0.16.0';
-import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.16.0';
-import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.16.0';
-import { Plan2D } from './plan2d.js?v=0.16.0';
-import { rectify } from './rectify.js?v=0.16.0';
-import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.16.0';
-import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.16.0';
-import { db } from './db.js?v=0.16.0';
-import { analyzeGlb, frontImage, readoutAt, driveOf, forgetGlb, lightOf } from './glbmodel.js?v=0.16.0';
-import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.16.0';
+} from './state.js?v=0.17.0';
+import { uid, cm, toMM, esc, normDeg } from './util.js?v=0.17.0';
+import { buildRoom, wallEdges, cornerName, isInterior, nm, doorFrame, doorAngle, doorLeafH, supportOf, itemCorners } from './geom.js?v=0.17.0';
+import { Plan2D } from './plan2d.js?v=0.17.0';
+import { rectify } from './rectify.js?v=0.17.0';
+import { FACE_SETS, faceSet, faceName, faceDims, faceOrient, resolveFace, faceTexIds } from './faces.js?v=0.17.0';
+import { DRAPES, clothOf, pinsOf, pointAt, limitPin, throwUnder, onClothReady } from './cloth.js?v=0.17.0';
+import { db } from './db.js?v=0.17.0';
+import { analyzeGlb, frontImage, readoutAt, driveOf, forgetGlb, lightOf } from './glbmodel.js?v=0.17.0';
+import { sunPos, localDate, dayInfo, doyOf, mdOf, hm, bearingName, sunDir2 } from './sun.js?v=0.17.0';
 
 const $ = s => document.querySelector(s);
 const isMobile = () => matchMedia('(max-width: 760px)').matches;
@@ -20,7 +20,7 @@ const SHAPES = { box: '方塊傢俱', cyl: '圓形傢俱', rug: '地毯（矩形
 // 特製模型的配色（與 forsa.js 一致；這裡只放名稱與色票，避免一開頁面就載入 3D 函式庫）
 const MODEL_PALETTES = { mine: ['我的燈（黑・舊）', '#0b0b0c'], black: ['黑色', '#151516'], white: ['白色', '#efeee9'], nickel: ['鍍鎳', '#cfd0cd'], brass: ['黃銅色', '#c6a468'], turquoise: ['土耳其藍', '#2f9e9a'] };
 let forsaMod = null;
-const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.16.0'));
+const loadForsa = async () => (forsaMod ||= await import('./forsa.js?v=0.17.0'));
 const selBox = () => { const p = P(); return p && S.sel ? (p.room.boxes || []).find(b => b.id === S.sel) || null : null; };
 const hostOpts = (r, w) => `<option value="" ${!w.host ? 'selected' : ''}>牆面</option>` + (r.boxes || []).map((b, j) => `<option value="${b.id}" ${w.host === b.id ? 'selected' : ''}>${esc(nm(b, `量體 ${j + 1}`))} 正面（牆 ${b.wall + 1}）</option>`).join('');
 const glassOpts = w => [['clear', '透明'], ['frosted', '霧面（壓花）'], ['mirror', '反光（單向鏡）']]
@@ -235,6 +235,7 @@ function renderModelInspector(box, it, li) {
 const BUILTIN_GLB = [
   { file: 'forsa.glb', name: 'FORSÅ 工作燈（黑）' },
   { file: 'cp-jnf04.glb', name: '寵物餵食機 CP-JNF04' },
+  { file: 'sampo-am-pa28l.glb', name: '聲寶冷氣 AM-PA28L 室內機', hang: true },
 ];
 const GLB_UNIT = { deg: '°', rad: ' rad', mm: ' mm', bar: ' bar' };
 const fmtIn = (inp, v) => (inp.unit === 'deg' ? `${Math.round(v)}°` : inp.unit === 'rad' ? `${Math.round((v * 180) / Math.PI)}°` : inp.unit ? `${+v.toFixed(2)}${GLB_UNIT[inp.unit] || ' ' + inp.unit}` : `${Math.round(((v - inp.min) / (inp.max - inp.min || 1)) * 100)}%`);
@@ -903,6 +904,7 @@ function openLibForm(src) {
     if (!b) return;
     q('[data-glbfile]').value = '';
     markBuiltin(b.file);
+    q('[data-f="hang"]').value = b.hang ? '1' : '';
     useGlb(async () => {
       const r = await fetch(`models/${b.file}?v=${APP_VERSION}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -1628,7 +1630,7 @@ function openMenu() {
       <li><b>快捷鍵</b>：⌘Z 復原、⇧⌘Z 重做、方向鍵移動 1 cm（Shift 0.1 cm）、R 旋轉 90°、L 鎖定、Delete 移出、Esc 取消。</li>
       <li><b>3D 走動</b>：WASD／方向鍵移動、拖曳轉頭、Shift 快走、R／F 升降視線；手機用左下搖桿。</li>
     </ul>
-    <p class="mute small">v0.16.0・資料不會上傳到任何伺服器。</p>`);
+    <p class="mute small">v0.17.0・資料不會上傳到任何伺服器。</p>`);
   const el = m.el;
   el.querySelector('[data-k="stature"]').onchange = async e => {
     const v = toMM(e.target.value);
@@ -1695,7 +1697,7 @@ async function setView(v) {
     if (!v3d) {
       $('#v3d').innerHTML = '<div class="loading">載入 3D…</div>';
       try {
-        const { View3D } = await import('./view3d.js?v=0.16.0');
+        const { View3D } = await import('./view3d.js?v=0.17.0');
         $('#v3d').innerHTML = '';
         v3d = new View3D($('#v3d'), {
           onEye: cmv => { $('#eye').value = cmv; $('#eyeVal').textContent = cmv + ' cm'; },
@@ -1839,7 +1841,7 @@ on(what => {
 
 // ---------- 啟動 ----------
 // ---------- 版本檢查 ----------
-const APP_VERSION = '0.16.0';
+const APP_VERSION = '0.17.0';
 let lastCheck = 0;
 async function checkUpdate() {
   if (Date.now() - lastCheck < 60000 || location.protocol === 'file:') return;

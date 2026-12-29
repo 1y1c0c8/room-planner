@@ -1,10 +1,10 @@
 // 牆面立面圖：正對一面牆，擺放牆面物件（畫、海報）與窗戶，可用任意邊設定距離
-import { S, P, L, lib, isRug, isWall, isGlb, isCloth, getImg, checkpoint, changed, emit, radii } from './state.js?v=0.16.0';
-import { clothOf, clothEnv, drape, pinsOf, limitPin } from './cloth.js?v=0.16.0';
-import { clothBitmap } from './clothdraw.js?v=0.16.0';
-import { resolveFace, faceToward } from './faces.js?v=0.16.0';
-import { V, segDist, cm, clamp } from './util.js?v=0.16.0';
-import { buildRoom, wallEdges, itemCorners, isParallel, cornerName, WALL_T, nm, beamGeom, skirtSegs, doorFrame, doorLeafH } from './geom.js?v=0.16.0';
+import { S, P, L, lib, isRug, isWall, isGlb, isCloth, getImg, checkpoint, changed, emit, radii } from './state.js?v=0.17.0';
+import { clothOf, clothEnv, drape, pinsOf, limitPin } from './cloth.js?v=0.17.0';
+import { clothBitmap } from './clothdraw.js?v=0.17.0';
+import { resolveFace, faceToward } from './faces.js?v=0.17.0';
+import { V, segDist, cm, clamp } from './util.js?v=0.17.0';
+import { buildRoom, wallEdges, itemCorners, isParallel, cornerName, WALL_T, nm, beamGeom, skirtSegs, doorFrame, doorLeafH } from './geom.js?v=0.17.0';
 
 const C = { accent: '#2f7d76', hot: '#d0612a', ink: '#2b2824', dim: '#2f7d76', dark: '#3b3631' };
 const NEAR = 800; // 離牆多近的傢俱要畫出側影（mm）

@@ -2,7 +2,7 @@
 // 可動模型＝Teardown 匯出的格式：每個「輸入」（曲軸角度、收放、爆炸圖…）是一段動畫，動畫的時間軸就是輸入值
 // （規格：github.com/1y1c0c8/teardown 的 docs/EXPORT.md）。一般 .glb 沒有這些資料，就當靜態模型。
 import * as THREE from 'three';
-import { db } from './db.js?v=0.16.0';
+import { db } from './db.js?v=0.17.0';
 
 let loaderP = null;
 const loader = () => (loaderP ||= import('three/addons/loaders/GLTFLoader.js').then(m => new m.GLTFLoader()));
